@@ -56,7 +56,7 @@
     "check": "npm run lint && npm run typecheck && npm run build && npm test && npm pack --dry-run"
   },
   "devDependencies": {
-    "@types/node": "26.6.10",
+    "@types/node": "26.6.11",
     "typescript": "7.0.2"
   }
 }
