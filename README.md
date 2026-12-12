@@ -20,7 +20,7 @@ slash commands, interactions, message components, modals and the add link.
 [quick start](https://mnema.xyz/developers/quickstart/) ·
 [SDK reference](https://mnema.xyz/developers/typescript-sdk/) ·
 [bot platform reference](https://github.com/mnema-xyz/talk/blob/main/doc/bots.md) ·
-[Mnemo, a complete bot built on it](https://github.com/mnema-xyz/talk-mnemo-bot)
+[Mnemo, an AI helper bot built on it](https://github.com/mnema-xyz/talk-mnemo-bot)
 
 ## Install
 
