@@ -29,7 +29,7 @@ npm install @mnema-xyz/bot-sdk
 ```
 
 Moving from the `mnema-talk-sdk-X.Y.Z.tgz` tarball that Mnema Talk's releases
-up to 3.1.1 carried: replace the dependency `"mnema-talk-sdk": "<tarball URL>"`
+up to 3.2.1 carried: replace the dependency `"mnema-talk-sdk": "<tarball URL>"`
 with `"@mnema-xyz/bot-sdk": "^3.1.1"` and the imports from `'mnema-talk-sdk'`
 with `'@mnema-xyz/bot-sdk'`. The API is the same.
 
