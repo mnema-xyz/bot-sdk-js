@@ -20,7 +20,7 @@ slash commands, interactions, message components, modals and the add link.
 [quick start](https://mnema.xyz/developers/quickstart/) ·
 [SDK reference](https://mnema.xyz/developers/typescript-sdk/) ·
 [bot platform reference](https://github.com/mnema-xyz/talk/blob/main/doc/bots.md) ·
-[Mnemo, a complete bot built on it](https://github.com/mnema-xyz/talk-mnemo-bot)
+[Mnemo, an AI helper bot built on it](https://github.com/mnema-xyz/talk-mnemo-bot)
 
 ## Install
 
@@ -29,7 +29,7 @@ npm install @mnema-xyz/bot-sdk
 ```
 
 Moving from the `mnema-talk-sdk-X.Y.Z.tgz` tarball that Mnema Talk's releases
-up to 3.1.1 carried: replace the dependency `"mnema-talk-sdk": "<tarball URL>"`
+up to 3.2.1 carried: replace the dependency `"mnema-talk-sdk": "<tarball URL>"`
 with `"@mnema-xyz/bot-sdk": "^3.1.1"` and the imports from `'mnema-talk-sdk'`
 with `'@mnema-xyz/bot-sdk'`. The API is the same.
 
