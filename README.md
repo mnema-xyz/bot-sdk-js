@@ -13,6 +13,7 @@ slash commands, interactions, message components, modals and the add link.
 - Types for every wire object; builders return the plain JSON of the bot API,
   and plain objects work wherever builders do.
 - Tested on every change against a real Mnema Talk server (contract tests).
+- Tested with Mnema Talk 3.2.0 and newer (the changelog entries for 3.3.0 to 3.5.0).
 - Published from CI with [npm provenance](https://docs.npmjs.com/generating-provenance-statements),
   so npm shows which commit and workflow built each version.
 
@@ -176,6 +177,7 @@ const { contentType, size, filename, stream } = await client.rest.downloadAttach
 ```
 
 `downloadAttachment` streams a message attachment by its id without following redirects:
+- Needs Mnema Talk 3.3.0 or newer (bots can download attachments from that release on).
 - Returns `{ contentType, size, filename, stream }`, where `stream` is a `ReadableStream<Uint8Array>`.
 - `maxBytes`: aborts and throws `MaxBytesExceededError` if the server's `Content-Length` header or the bytes read while streaming exceed the limit.
 - `timeoutMs`: request timeout in milliseconds (defaults to `rest.timeoutMs`, 15 s).
