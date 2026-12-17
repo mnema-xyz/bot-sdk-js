@@ -11,6 +11,8 @@ export type CloseAction = 'fatal' | 'identify' | 'resume' | 'rateLimited'
 
 /** Close code the SDK uses itself when the server stopped acknowledging heartbeats. */
 export const ZOMBIE_CLOSE_CODE = 4900
+/** The most one inbound frame may hold (4 MiB, as in the Go SDK). */
+export const MAX_FRAME_CHARS = 4 * 1024 * 1024
 
 const FATAL = new Set<number>([C.AuthenticationFailed, C.InvalidIntents, C.DisallowedIntents])
 const NEW_SESSION = new Set<number>([C.SessionTakenOver, C.NotAuthenticated, C.AlreadyAuthenticated, C.InvalidSeq])

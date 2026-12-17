@@ -28,6 +28,10 @@ export interface ClientOptions {
   /** The status to start with. */
   presence?: PresenceData
   logger?: Logger
+  /** Allow http:// and ws:// for a host that is not loopback (the token then travels in clear text). Default false. */
+  allowInsecure?: boolean
+  /** Dial the address GET /gateway names even when its host differs from baseUrl's. Default false. */
+  allowForeignGateway?: boolean
   /** More REST options (timeouts, retries, local limits). */
   rest?: Omit<RestOptions, 'baseUrl' | 'token' | 'logger'>
   /** More gateway options (backoff, a WebSocket factory, a fixed gateway URL). */
@@ -56,6 +60,21 @@ export function gatewayUrlFor(baseUrl: string): string {
   return trimSlash(baseUrl).replace(/^http/i, 'ws') + API_BASE_PATH + '/gateway'
 }
 
+// The bot token goes in the upgrade request, so the address GET /gateway names
+// must be a ws/wss one on the host and port of baseUrl, and wss for an https base.
+function sameGatewayHost(gatewayUrl: string, baseUrl: string): boolean {
+  try {
+    const target = new URL(gatewayUrl)
+    const base = new URL(baseUrl)
+    const scheme = base.protocol === 'https:' || base.protocol === 'wss:' ? 'wss:' : null
+    if (target.protocol !== 'ws:' && target.protocol !== 'wss:') return false
+    if (scheme !== null && target.protocol !== scheme) return false
+    return target.hostname === base.hostname && target.port === base.port
+  } catch {
+    return false
+  }
+}
+
 export class Client extends Emitter<ClientEvents> {
   readonly rest: RestClient
   readonly gateway: Gateway
@@ -68,10 +87,16 @@ export class Client extends Emitter<ClientEvents> {
   constructor(options: ClientOptions) {
     super()
     this.logger = options.logger
-    this.rest = new RestClient({ ...options.rest, baseUrl: options.baseUrl, token: options.token, logger: options.logger })
+    this.rest = new RestClient({
+      ...options.rest,
+      baseUrl: options.baseUrl,
+      token: options.token,
+      logger: options.logger,
+      allowInsecure: options.allowInsecure ?? options.rest?.allowInsecure ?? false,
+    })
     this.commands = new CommandManager(this.rest)
     const gw: GatewayOptions = {
-      url: () => this.findGatewayUrl(options.baseUrl),
+      url: () => this.findGatewayUrl(options.baseUrl, options.allowForeignGateway === true),
       ...options.gateway,
       token: options.token,
       intents: options.intents,
@@ -104,9 +129,12 @@ export class Client extends Emitter<ClientEvents> {
     else super.onListenerError(err, event)
   }
 
-  private async findGatewayUrl(baseUrl: string): Promise<string> {
+  private async findGatewayUrl(baseUrl: string, allowForeign: boolean): Promise<string> {
     try {
-      return (await this.rest.getGateway()).url
+      const url = (await this.rest.getGateway()).url
+      if (allowForeign || sameGatewayHost(url, baseUrl)) return url
+      this.emit('debug', 'GET /gateway named another host than baseUrl; deriving the address instead')
+      return gatewayUrlFor(baseUrl)
     } catch (err) {
       this.emit('debug', `GET /gateway failed (${toError(err).message}); deriving the address`)
       return gatewayUrlFor(baseUrl)

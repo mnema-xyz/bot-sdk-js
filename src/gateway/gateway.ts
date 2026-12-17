@@ -14,6 +14,7 @@ import {
   GatewayError,
   isProtocolError,
   sanitizeResumeUrl,
+  MAX_FRAME_CHARS,
   ZOMBIE_CLOSE_CODE,
   type BackoffOptions,
 } from './policy.ts'
@@ -210,6 +211,7 @@ export class Gateway extends Emitter<GatewayEvents> {
   // not an object with a numeric op is dropped; a HELLO or READY without a
   // usable payload drops the connection, which then resumes or identifies.
   private onFrame(text: string): void {
+    if (text.length > MAX_FRAME_CHARS) return this.dropConnection(1009, 'frame too large') // over 4 MiB, as in the Go SDK
     let f: unknown
     try {
       f = JSON.parse(text)

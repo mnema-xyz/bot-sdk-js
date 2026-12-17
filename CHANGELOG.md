@@ -3,6 +3,17 @@
 All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 [semver](https://semver.org).
 
+## Unreleased
+
+- Behaviour change: `Client` and `RestClient` refuse an `http://` base URL for a
+  host that is not loopback (`localhost`, `127.x`, `::1`) unless
+  `allowInsecure: true` is set.
+- Behaviour change: the address `GET /gateway` names is dialled with the bot
+  token only when it is a ws/wss address on the host and port of `baseUrl`
+  (wss for an https base); otherwise the address is derived from `baseUrl`.
+  `allowForeignGateway: true` opts out.
+- An inbound gateway frame over 4 MiB drops the connection (close code 1009).
+
 ## 3.5.0 (2026-11-20)
 
 Tested with Mnema Talk 3.2.0 and newer.
