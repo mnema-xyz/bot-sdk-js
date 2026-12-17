@@ -3,6 +3,18 @@
 All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 [semver](https://semver.org).
 
+## 3.6.2 (2026-12-17)
+
+Security fixes from an audit.
+
+- An id used as a request path segment that is `.` or `..` now throws a
+  `TypeError` instead of being sent (the URL parser would collapse it into a
+  different route).
+- The publish pipeline is split: dependencies are installed and the package is
+  built in a job with no publish identity, and the publish job only runs
+  `npm publish --ignore-scripts` on the resulting tarball, so install scripts
+  no longer run with the publish identity.
+
 ## 3.6.1 (2026-12-17)
 
 - Documented that the 4 MiB inbound frame cap applies after a frame is received
