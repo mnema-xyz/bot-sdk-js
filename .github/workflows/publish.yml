@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   publish:
+    # workflow_dispatch can name any ref; only main may publish with the OIDC rights.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

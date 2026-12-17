@@ -3,7 +3,7 @@
 import { GatewayOp } from '../constants.ts'
 import { Emitter, toError } from '../emitter.ts'
 import type { GatewayFrame, PresenceData, Ready } from '../types/gateway.ts'
-import { isRecord, type Logger } from '../util.ts'
+import { assertSecureUrl, isRecord, type Logger } from '../util.ts'
 import { VERSION } from '../version.ts'
 import { Heartbeat, heartbeatInterval } from './heartbeat.ts'
 import { Outbox } from './outbox.ts'
@@ -14,6 +14,7 @@ import {
   GatewayError,
   isProtocolError,
   sanitizeResumeUrl,
+  MAX_FRAME_CHARS,
   ZOMBIE_CLOSE_CODE,
   type BackoffOptions,
 } from './policy.ts'
@@ -31,6 +32,8 @@ export interface GatewayOptions {
   /** IDENTIFY's `properties`. */
   properties?: Record<string, string>
   logger?: Logger
+  /** Allow ws:// for a host that is not loopback (the token then travels in clear text). Default false. */
+  allowInsecure?: boolean
   webSocketFactory?: WebSocketFactory
   reconnect?: BackoffOptions
   /** How long after a drop a RESUME is tried; the server keeps sessions 2 minutes. Default 110000 ms. */
@@ -87,6 +90,7 @@ export class Gateway extends Emitter<GatewayEvents> {
 
   constructor(options: GatewayOptions) {
     super()
+    if (typeof options.url === 'string') assertSecureUrl(options.url, options.allowInsecure)
     this.o = options
     this.presence = options.presence
     this.backoff = {
@@ -175,6 +179,7 @@ export class Gateway extends Emitter<GatewayEvents> {
     let ws: WebSocketLike
     try {
       const base = await this.baseUrl()
+      assertSecureUrl(base, this.o.allowInsecure)
       const url = this.canResume() && this.resumeUrl ? sanitizeResumeUrl(this.resumeUrl, base) : base
       if (this.stopped || generation !== this.generation) return
       this.debug(`connecting to ${url}`)
@@ -195,9 +200,7 @@ export class Gateway extends Emitter<GatewayEvents> {
     ws.addEventListener('error', () => this.debug('websocket error'))
   }
 
-  private async baseUrl(): Promise<string> {
-    return typeof this.o.url === 'string' ? this.o.url : this.o.url()
-  }
+  private baseUrl = async (): Promise<string> => (typeof this.o.url === 'string' ? this.o.url : this.o.url())
 
   private canResume(): boolean {
     if (!this.sessionId || this.seq === null) return false
@@ -210,6 +213,7 @@ export class Gateway extends Emitter<GatewayEvents> {
   // not an object with a numeric op is dropped; a HELLO or READY without a
   // usable payload drops the connection, which then resumes or identifies.
   private onFrame(text: string): void {
+    if (text.length > MAX_FRAME_CHARS) return this.dropConnection(1009, 'frame too large') // over 4 MiB, as in the Go SDK
     let f: unknown
     try {
       f = JSON.parse(text)
@@ -254,9 +258,7 @@ export class Gateway extends Emitter<GatewayEvents> {
       this.dropConnection(ZOMBIE_CLOSE_CODE, 'HELLO without a heartbeat interval')
       return
     }
-    let safeInterval = interval
-    if (safeInterval > 300_000) safeInterval = 300_000
-    if (safeInterval < 1_000) safeInterval = 1_000
+    const safeInterval = Math.min(300_000, Math.max(1_000, interval))
     this.outbox.attach((text) => ws.send(text))
     this.heartbeat.start(safeInterval)
     if (this.canResume()) this.sendResume()

@@ -45,3 +45,26 @@ export interface Logger {
 export function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
+
+/** True for localhost, 127.x and ::1: the hosts where a plain-text connection stays on the machine. */
+export function isLoopbackHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  return h === 'localhost' || h.endsWith('.localhost') || h === '::1' || /^127(\.\d{1,3}){3}$/.test(h)
+}
+
+/**
+ * Refuses http:// and ws:// for a host that is not loopback, since the bot
+ * token would cross the network in clear text. `allowInsecure` opts out.
+ */
+export function assertSecureUrl(url: string, allowInsecure = false): void {
+  if (allowInsecure) return
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return
+  }
+  if ((parsed.protocol === 'http:' || parsed.protocol === 'ws:') && !isLoopbackHost(parsed.hostname)) {
+    throw new TypeError(`refusing the plain-text URL ${parsed.protocol}//${parsed.host}: use https/wss, or set allowInsecure: true`)
+  }
+}

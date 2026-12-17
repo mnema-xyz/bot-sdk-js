@@ -1,7 +1,7 @@
 // The request path of the REST client: buckets, retries after 429, timeouts
 // and the mapping of error answers to RestError.
 import { API_BASE_PATH } from '../constants.ts'
-import { sleep, trimSlash, type Logger } from '../util.ts'
+import { assertSecureUrl, sleep, trimSlash, type Logger } from '../util.ts'
 import { VERSION } from '../version.ts'
 import { MaxBytesExceededError, NotFoundError, RequestFailedError, RestError } from './error.ts'
 import { readBody } from './body.ts'
@@ -28,6 +28,8 @@ export interface RestOptions {
   /** A fetch implementation, default the global fetch. */
   fetch?: typeof fetch
   userAgent?: string
+  /** Allow an http:// base URL for a host that is not loopback (the token then travels in clear text). Default false. */
+  allowInsecure?: boolean
 }
 
 export interface RateLimitInfo {
@@ -87,6 +89,7 @@ export class RestCore {
   constructor(o: RestOptions) {
     if (!o.baseUrl) throw new TypeError('baseUrl is required')
     if (!o.token) throw new TypeError('token is required')
+    assertSecureUrl(o.baseUrl, o.allowInsecure)
     this.baseUrl = trimSlash(o.baseUrl)
     this.token = o.token
     this.timeoutMs = o.timeoutMs ?? 15_000
