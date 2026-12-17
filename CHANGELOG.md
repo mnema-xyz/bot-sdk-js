@@ -3,7 +3,9 @@
 All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 [semver](https://semver.org).
 
-## Unreleased
+## 3.6.0 (2026-12-17)
+
+Security hardening from an audit. Tested with Mnema Talk 3.2.0 and newer.
 
 - Behaviour change: `Client` and `RestClient` refuse an `http://` base URL for a
   host that is not loopback (`localhost`, `127.x`, `::1`) unless
