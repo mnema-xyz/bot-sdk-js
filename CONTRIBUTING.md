@@ -36,6 +36,17 @@ A release is a pull request that bumps `version` in `package.json` and
 version, runs the checks, publishes it to npm with provenance (trusted
 publishing, no token), and creates the tag `vX.Y.Z` and its GitHub release.
 
+### The `npm` environment (owner setup)
+
+The publish job runs in the GitHub environment `npm`. So that a branch that
+edits the workflow cannot publish, the environment must have a deployment
+branch policy of `main` only (Settings, Environments, npm, Deployment branches
+and tags: selected branches, `main`). The npm trusted publisher currently has no
+environment registered; npm's docs list the environment name as optional, so
+publishing keeps working either way. To close the gap, re-register the trusted
+publisher on npmjs.com (package Settings, Trusted Publisher) with environment
+name `npm`; until then npm does not bind a publish to the environment.
+
 ## License
 
 By contributing you agree that your contribution is licensed under the
