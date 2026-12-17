@@ -1,9 +1,12 @@
 name: Publish
 
 # A push to main whose package.json names a version npm does not have yet
-# publishes it: the full check, then `npm publish` through npm's trusted
-# publishing (OIDC, no token; provenance is attached), then the tag vX.Y.Z and
-# its GitHub release. The trusted publisher on npmjs.com is registered for
+# publishes it. The `build` job (read-only token, no OIDC) installs the
+# dependencies, runs the full check and packs the tarball; the `publish` job
+# (id-token: write) runs no dependency or project code: it only runs
+# `npm publish --ignore-scripts` on that tarball through npm's trusted
+# publishing (OIDC, no token; provenance is attached), then tags vX.Y.Z and
+# creates its GitHub release. The trusted publisher on npmjs.com is registered for
 # mnema-xyz/bot-sdk-js, workflow publish.yml, no environment.
 on:
   push:
@@ -18,17 +21,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    # workflow_dispatch can name any ref; only main may publish with the OIDC rights.
+  build:
+    # workflow_dispatch can name any ref; only main may publish.
     if: github.ref == 'refs/heads/main'
-    # The `npm` environment carries a deployment-branch policy (main only); see
-    # CONTRIBUTING.md. npm's trusted publisher may be registered with or without it.
-    environment: npm
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write # the tag and the GitHub release
-      id-token: write # trusted publishing and provenance
+      contents: read # no id-token: dependency code here cannot mint the publish identity
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,8 +38,6 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          # No registry-url: it would write an .npmrc with a placeholder token;
-          # trusted publishing authenticates through OIDC instead.
           node-version: 24
 
       - name: Is this version new?
@@ -54,14 +54,6 @@ jobs:
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: npm supports trusted publishing
-        if: steps.version.outputs.new == 'true'
-        run: |
-          set -euo pipefail
-          v="$(npm --version)"
-          node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$v" \
-            || { echo "::error::npm $v is older than 11.5.1, which trusted publishing needs"; exit 1; }
-
       - name: Install
         if: steps.version.outputs.new == 'true'
         run: |
@@ -72,15 +64,69 @@ jobs:
         if: steps.version.outputs.new == 'true'
         run: npm run check
 
-      - name: Publish to npm
+      - name: Pack
         if: steps.version.outputs.new == 'true'
-        run: npm publish --provenance --access public
+        run: |
+          set -euo pipefail
+          mkdir pkg
+          npm pack --pack-destination pkg
+          mv pkg/*.tgz pkg/package.tgz
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.version.outputs.new == 'true'
+        with:
+          name: package
+          path: pkg/package.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: needs.build.outputs.new == 'true'
+    # The `npm` environment carries a deployment-branch policy (main only); see
+    # CONTRIBUTING.md. npm's trusted publisher may be registered with or without it.
+    environment: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # the tag and the GitHub release
+      id-token: write # trusted publishing and provenance
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: npm supports trusted publishing
+        run: |
+          set -euo pipefail
+          v="$(npm --version)"
+          node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$v" \
+            || { echo "::error::npm $v is older than 11.5.1, which trusted publishing needs"; exit 1; }
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package
+          path: pkg
+
+      - name: Tarball matches the checked version
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          got="$(tar -xzOf pkg/package.tgz package/package.json | node -p 'const p=JSON.parse(require("fs").readFileSync(0,"utf8")); p.name+"@"+p.version')"
+          [ "$got" = "@mnema-xyz/bot-sdk@$VERSION" ] || { echo "::error::tarball is $got, expected @mnema-xyz/bot-sdk@$VERSION"; exit 1; }
+
+      - name: Publish to npm
+        run: npm publish ./pkg/package.tgz --provenance --access public --ignore-scripts
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Tag and GitHub release
-        if: steps.version.outputs.new == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
           notes="$(awk -v v="$VERSION" '$0 ~ "^## "v" " {on=1; next} on && /^## / {exit} on' CHANGELOG.md)"

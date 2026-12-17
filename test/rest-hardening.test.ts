@@ -143,3 +143,25 @@ describe('failed requests and redirects', () => {
     }
   })
 })
+
+describe('dot segments in caller-supplied ids', () => {
+  test('"." and ".." are refused before any request is made', () => {
+    let calls = 0
+    const fetch = async () => { calls++; return Response.json({}) }
+    const rest = new RestClient({ baseUrl: 'https://talk.example.org', token: 'mnb_secret', fetch })
+    for (const bad of ['.', '..']) {
+      assert.throws(() => rest.deleteMessage('c1', bad), TypeError)
+      assert.throws(() => rest.getMessage(bad, 'm1'), TypeError)
+      assert.throws(() => rest.downloadAttachment(bad), TypeError)
+    }
+    assert.equal(calls, 0)
+  })
+
+  test('ordinary ids and ids merely containing dots still work', async () => {
+    const urls: string[] = []
+    const fetch = async (u: string | URL | Request) => { urls.push(String(u)); return Response.json({}) }
+    const rest = new RestClient({ baseUrl: 'https://talk.example.org', token: 'mnb_secret', fetch })
+    await rest.getMessage('c1', 'a..b')
+    assert.ok(urls[0]?.endsWith('/channels/c1/messages/a..b'), urls[0])
+  })
+})
