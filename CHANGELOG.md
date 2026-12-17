@@ -3,6 +3,13 @@
 All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 [semver](https://semver.org).
 
+## 3.6.1 (2026-12-17)
+
+- Documented that the 4 MiB inbound frame cap applies after a frame is received
+  (Node's built-in WebSocket has no `maxPayload` option); a bot can pass a
+  `WebSocketFactory` built on a library that has one.
+- The publish job now runs in the GitHub environment `npm`.
+
 ## 3.6.0 (2026-12-17)
 
 Security hardening from an audit. Tested with Mnema Talk 3.2.0 and newer.

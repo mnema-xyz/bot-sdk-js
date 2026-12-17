@@ -1,5 +1,14 @@
 // The WebSocket the gateway talks through. Node 24's global WebSocket accepts
 // `{ headers }`, which carries the Authorization header of the upgrade.
+//
+// Frame size cap (audit L24): the 4 MiB cap (MAX_FRAME_CHARS) is enforced by the
+// gateway AFTER a frame is received and decoded, not at the socket layer. Node's
+// global WebSocket is undici's, whose constructor accepts only `headers`,
+// `protocols` and `dispatcher`; it has no maxPayload option and the receiver
+// buffers a whole message before it fires `message`. The cap therefore bounds
+// parsing and processing, not the memory spent receiving one frame. A bot that
+// needs a socket-level cap supplies a `WebSocketFactory` backed by a library
+// that has one (for example `ws` with `maxPayload`).
 
 export interface SocketCloseEvent {
   code: number

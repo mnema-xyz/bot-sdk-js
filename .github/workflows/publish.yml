@@ -21,6 +21,9 @@ jobs:
   publish:
     # workflow_dispatch can name any ref; only main may publish with the OIDC rights.
     if: github.ref == 'refs/heads/main'
+    # The `npm` environment carries a deployment-branch policy (main only); see
+    # CONTRIBUTING.md. npm's trusted publisher may be registered with or without it.
+    environment: npm
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
