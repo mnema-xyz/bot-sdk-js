@@ -30,6 +30,86 @@ describe('plain-text base URLs', () => {
   })
 })
 
+describe('plain-text gateway URLs', () => {
+  const noFactory = () => {
+    throw new Error('the socket must not be opened')
+  }
+
+  test('a Gateway built directly refuses a remote ws:// URL, allowInsecure and loopback pass', () => {
+    assert.throws(() => new Gateway({ token: 'mnb_t', intents: 1, url: 'ws://talk.example.org/g' }), /plain-text/)
+    new Gateway({ token: 'mnb_t', intents: 1, url: 'ws://talk.example.org/g', allowInsecure: true })
+    new Gateway({ token: 'mnb_t', intents: 1, url: 'ws://127.0.0.1:1/g' })
+    new Gateway({ token: 'mnb_t', intents: 1, url: 'wss://talk.example.org/g' })
+  })
+
+  test('Client refuses options.gateway.url that is a remote ws:// URL', () => {
+    assert.throws(
+      () => new Client({ baseUrl: 'https://talk.example.org', token: 'mnb_t', intents: 1, gateway: { url: 'ws://talk.example.org/g' } }),
+      /plain-text/,
+    )
+  })
+
+  test('a url function that resolves to a remote ws:// URL is refused before dialling', async () => {
+    gw = new Gateway({ token: 'mnb_t', intents: 1, url: async () => 'ws://talk.example.org/g', webSocketFactory: noFactory })
+    const errors: Error[] = []
+    gw.on('error', (e) => errors.push(e))
+    void gw.connect().catch(() => undefined)
+    const deadline = Date.now() + 2000
+    while (errors.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10))
+    assert.match(errors[0]?.message ?? '', /plain-text/)
+    assert.ok(!errors.some((e) => /must not be opened/.test(e.message)))
+  })
+
+  test('an https base does not take a ws:// gateway from GET /gateway, even on the same host', async () => {
+    const dialled: string[] = []
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const u = String(input)
+      const body = u.endsWith('/gateway') ? { url: 'ws://talk.example.org/api/bot/v1/gateway' } : { id: 'u', bot: true }
+      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
+    }) as typeof fetch
+    client = new Client({
+      baseUrl: 'https://talk.example.org',
+      token: 'mnb_t',
+      intents: 1,
+      rest: { fetch: fetchImpl },
+      gateway: {
+        webSocketFactory: (url) => {
+          dialled.push(url)
+          throw new Error('stop')
+        },
+      },
+    })
+    client.on('error', () => undefined)
+    void client.connect().catch(() => undefined)
+    const deadline = Date.now() + 2000
+    while (dialled.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10))
+    assert.deepEqual(dialled, ['wss://talk.example.org/api/bot/v1/gateway'])
+  })
+
+  test('allowForeignGateway cannot reach a remote ws://', async () => {
+    const dialled: string[] = []
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const body = String(input).endsWith('/gateway') ? { url: 'ws://evil.example.org/g' } : { id: 'u', bot: true }
+      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
+    }) as typeof fetch
+    client = new Client({
+      baseUrl: 'https://talk.example.org',
+      token: 'mnb_t',
+      intents: 1,
+      allowForeignGateway: true,
+      rest: { fetch: fetchImpl },
+      gateway: { webSocketFactory: (url) => (dialled.push(url), noFactory()) },
+    })
+    const errors: Error[] = []
+    client.on('error', (e) => errors.push(e))
+    void client.connect().catch(() => undefined)
+    const deadline = Date.now() + 2000
+    while (errors.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10))
+    assert.deepEqual(dialled, [])
+    assert.match(errors[0]?.message ?? '', /plain-text/)
+  })
+})
+
 describe('the address GET /gateway names', () => {
   async function connectWith(gatewayUrl: (real: string) => string, extra: { allowForeignGateway?: boolean } = {}): Promise<FakeGateway> {
     const f = await startFakeGateway((req, res) => {

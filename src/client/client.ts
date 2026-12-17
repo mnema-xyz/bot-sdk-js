@@ -66,9 +66,9 @@ function sameGatewayHost(gatewayUrl: string, baseUrl: string): boolean {
   try {
     const target = new URL(gatewayUrl)
     const base = new URL(baseUrl)
-    const scheme = base.protocol === 'https:' || base.protocol === 'wss:' ? 'wss:' : null
+    const scheme = base.protocol === 'https:' || base.protocol === 'wss:' ? 'wss:' : 'ws:'
     if (target.protocol !== 'ws:' && target.protocol !== 'wss:') return false
-    if (scheme !== null && target.protocol !== scheme) return false
+    if (target.protocol !== scheme) return false
     return target.hostname === base.hostname && target.port === base.port
   } catch {
     return false
@@ -101,6 +101,7 @@ export class Client extends Emitter<ClientEvents> {
       token: options.token,
       intents: options.intents,
       logger: options.logger,
+      allowInsecure: options.allowInsecure ?? options.gateway?.allowInsecure ?? false,
     }
     if (options.presence) gw.presence = options.presence
     this.gateway = new Gateway(gw)
