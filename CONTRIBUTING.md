@@ -42,10 +42,13 @@ The publish job runs in the GitHub environment `npm`. So that a branch that
 edits the workflow cannot publish, the environment must have a deployment
 branch policy of `main` only (Settings, Environments, npm, Deployment branches
 and tags: selected branches, `main`). The npm trusted publisher currently has no
-environment registered; npm's docs list the environment name as optional, so
-publishing keeps working either way. To close the gap, re-register the trusted
-publisher on npmjs.com (package Settings, Trusted Publisher) with environment
-name `npm`; until then npm does not bind a publish to the environment.
+environment registered. npm's docs list the environment name as optional, but
+they do not state that a job running in an environment passes validation when
+none is registered, so this is unverified: confirm it on the next release. If
+npm rejects the publish, re-register the trusted publisher on npmjs.com
+(package Settings, Trusted Publisher) with environment name `npm`. Re-registering
+is also what closes the gap fully; until then npm does not bind a publish to the
+environment and a branch that removes `environment: npm` can still publish.
 
 ## License
 
