@@ -3,7 +3,7 @@
 All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 [semver](https://semver.org).
 
-## 3.5.1 (2026-12-17)
+## 3.6.0 (2026-12-17)
 
 Security hardening from an audit. Tested with Mnema Talk 3.2.0 and newer.
 
