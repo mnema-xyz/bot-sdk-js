@@ -18,7 +18,14 @@ import { RestCore, type DownloadOptions, type DownloadedAttachment, type Request
 export type DownloadAttachmentOptions = DownloadOptions
 export type { DownloadedAttachment }
 
-const seg = encodeURIComponent
+/**
+ * One path segment. encodeURIComponent leaves '.' and '..' alone, and the URL
+ * parser collapses them (even as %2e) into a different route, so they are refused.
+ */
+function seg(value: string): string {
+  if (value === '.' || value === '..') throw new TypeError(`"${value}" is not a valid path segment`)
+  return encodeURIComponent(value)
+}
 
 function checkComponents(data: { components?: unknown } | undefined): void {
   if (data?.components !== undefined) validateMessageComponents(data.components as never)
