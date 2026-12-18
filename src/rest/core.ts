@@ -74,7 +74,7 @@ const RETRYABLE_GET = new Set([502, 503, 504])
 
 export class RestCore {
   readonly baseUrl: string
-  private readonly token: string
+  readonly #token: string
   private readonly timeoutMs: number
   private readonly maxRetries: number
   private readonly local: boolean
@@ -91,7 +91,7 @@ export class RestCore {
     if (!o.token) throw new TypeError('token is required')
     assertSecureUrl(o.baseUrl, o.allowInsecure)
     this.baseUrl = trimSlash(o.baseUrl)
-    this.token = o.token
+    this.#token = o.token
     this.timeoutMs = o.timeoutMs ?? 15_000
     this.maxRetries = o.maxRetries ?? 3
     this.local = o.localRateLimits ?? true
@@ -134,7 +134,7 @@ export class RestCore {
       const timeout = AbortSignal.timeout(opts.timeoutMs ?? this.timeoutMs)
       const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
       const headers: Record<string, string> = {
-        Authorization: `Bot ${this.token}`,
+        Authorization: `Bot ${this.#token}`,
         'User-Agent': this.userAgent,
       }
       this.logger?.debug?.(`rest ${method} ${shown}`)
@@ -183,7 +183,7 @@ export class RestCore {
 
   private async send(method: string, path: string, opts: RequestOptions): Promise<Response> {
     const headers: Record<string, string> = {
-      Authorization: `Bot ${this.token}`,
+      Authorization: `Bot ${this.#token}`,
       'User-Agent': this.userAgent,
       Accept: 'application/json',
     }

@@ -70,7 +70,7 @@ function intentBits(i: number | readonly number[]): number {
 }
 
 export class Gateway extends Emitter<GatewayEvents> {
-  private readonly o: GatewayOptions
+  readonly #o: GatewayOptions
   private readonly backoff: Required<BackoffOptions>
   private readonly outbox = new Outbox()
   private readonly heartbeat: Heartbeat
@@ -91,7 +91,7 @@ export class Gateway extends Emitter<GatewayEvents> {
   constructor(options: GatewayOptions) {
     super()
     if (typeof options.url === 'string') assertSecureUrl(options.url, options.allowInsecure)
-    this.o = options
+    this.#o = options
     this.presence = options.presence
     this.backoff = {
       minDelayMs: options.reconnect?.minDelayMs ?? 1000,
@@ -170,7 +170,7 @@ export class Gateway extends Emitter<GatewayEvents> {
   }
 
   private debug(message: string): void {
-    this.o.logger?.debug?.(message)
+    this.#o.logger?.debug?.(message)
     this.emit('debug', message)
   }
 
@@ -179,11 +179,11 @@ export class Gateway extends Emitter<GatewayEvents> {
     let ws: WebSocketLike
     try {
       const base = await this.baseUrl()
-      assertSecureUrl(base, this.o.allowInsecure)
+      assertSecureUrl(base, this.#o.allowInsecure)
       const url = this.canResume() && this.resumeUrl ? sanitizeResumeUrl(this.resumeUrl, base) : base
       if (this.stopped || generation !== this.generation) return
       this.debug(`connecting to ${url}`)
-      ws = (this.o.webSocketFactory ?? defaultWebSocketFactory)(url, { Authorization: `Bot ${this.o.token}` })
+      ws = (this.#o.webSocketFactory ?? defaultWebSocketFactory)(url, { Authorization: `Bot ${this.#o.token}` })
     } catch (err) {
       if (this.stopped || generation !== this.generation) return
       this.report(toError(err))
@@ -200,12 +200,12 @@ export class Gateway extends Emitter<GatewayEvents> {
     ws.addEventListener('error', () => this.debug('websocket error'))
   }
 
-  private baseUrl = async (): Promise<string> => (typeof this.o.url === 'string' ? this.o.url : this.o.url())
+  private baseUrl = async (): Promise<string> => (typeof this.#o.url === 'string' ? this.#o.url : this.#o.url())
 
   private canResume(): boolean {
     if (!this.sessionId || this.seq === null) return false
     const since = this.droppedAt === undefined ? 0 : Date.now() - this.droppedAt
-    return since < (this.o.resumeWindowMs ?? 110_000)
+    return since < (this.#o.resumeWindowMs ?? 110_000)
   }
 
   // Nothing the server sends may throw out of the socket's listener: Node
@@ -271,9 +271,9 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.seq = null
     this.debug('identifying')
     const d: Record<string, unknown> = {
-      token: this.o.token,
-      intents: intentBits(this.o.intents),
-      properties: this.o.properties ?? { os: process.platform, browser: `mnema-talk-sdk/${VERSION}`, device: 'mnema-talk-sdk' },
+      token: this.#o.token,
+      intents: intentBits(this.#o.intents),
+      properties: this.#o.properties ?? { os: process.platform, browser: `mnema-talk-sdk/${VERSION}`, device: 'mnema-talk-sdk' },
     }
     if (this.presence) d.presence = presenceFrame(this.presence)
     this.outbox.send({ op: GatewayOp.Identify, d })
@@ -281,7 +281,7 @@ export class Gateway extends Emitter<GatewayEvents> {
 
   private sendResume(): void {
     this.debug(`resuming session ${this.sessionId} at seq ${this.seq}`)
-    this.outbox.send({ op: GatewayOp.Resume, d: { token: this.o.token, session_id: this.sessionId, seq: this.seq } })
+    this.outbox.send({ op: GatewayOp.Resume, d: { token: this.#o.token, session_id: this.sessionId, seq: this.seq } })
   }
 
   private sendHeartbeat(): void {
@@ -374,7 +374,7 @@ export class Gateway extends Emitter<GatewayEvents> {
   }
 
   private logError(err: Error): void {
-    if (this.o.logger?.error) this.o.logger.error(err.message)
+    if (this.#o.logger?.error) this.#o.logger.error(err.message)
     else console.error(`@mnema-xyz/bot-sdk: ${err.message}`)
   }
 
@@ -388,7 +388,7 @@ export class Gateway extends Emitter<GatewayEvents> {
 
   private scheduleReconnect(action: 'identify' | 'resume' | 'rateLimited'): void {
     if (action === 'identify') this.sessionId = undefined
-    let delay = backoffDelay(this.attempts, this.backoff, this.o.random)
+    let delay = backoffDelay(this.attempts, this.backoff, this.#o.random)
     if (action === 'rateLimited') delay = Math.max(delay, this.backoff.rateLimitedDelayMs)
     this.attempts++
     this.debug(`reconnecting in ${delay} ms`)
