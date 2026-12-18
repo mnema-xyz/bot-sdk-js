@@ -3,6 +3,10 @@
 All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 [semver](https://semver.org).
 
+## Unreleased
+
+- The bot token is held in a `#private` field of the REST core and the gateway options, so `console.log`, `util.inspect` and `JSON.stringify` of a `Client`, `RestClient` or `Gateway` no longer print it (R10-02).
+
 ## 3.6.2 (2026-12-17)
 
 Security fixes from an audit.
