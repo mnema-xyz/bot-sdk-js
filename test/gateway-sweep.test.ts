@@ -37,3 +37,17 @@ test('presence set before a drop is sent again after RESUMED', async () => {
   await g.close()
   await fake.close()
 })
+
+for (const bad of [0, 0.5, 1e-9, Number.NaN, -5, 2 ** 31, Infinity]) {
+  test(`helloTimeoutMs ${bad} falls back to the default and does not drop the connection`, async () => {
+    const fake = await startFakeGateway()
+    const g = new Gateway({ ...opts, url: fake.url, helloTimeoutMs: bad })
+    const ready = await g.connect()
+    await wait(150)
+    assert.equal(ready.session_id, 'session-1')
+    assert.equal(g.session?.id, 'session-1')
+    assert.equal((await fake.server.nextSocket()).closed, false)
+    await g.close()
+    await fake.close()
+  })
+}
