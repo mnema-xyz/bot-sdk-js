@@ -48,9 +48,9 @@ export interface GatewayOptions {
   random?: () => number
 }
 
-/** The HELLO limit: a value that is not a usable timer delay (0, NaN, negative, above 2^31-1) means the default. */
+/** The HELLO limit: a value that is not a usable timer delay (below 1, NaN, negative, above 2^31-1) means the default. */
 function helloTimeout(ms: number | undefined): number {
-  return ms !== undefined && Number.isFinite(ms) && ms > 0 && ms <= 2_147_483_647 ? ms : 30_000
+  return ms !== undefined && Number.isFinite(ms) && ms >= 1 && ms <= 2_147_483_647 ? ms : 30_000
 }
 
 function intentBits(i: number | readonly number[]): number {
