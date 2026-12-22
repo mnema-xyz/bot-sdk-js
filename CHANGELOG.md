@@ -3,6 +3,13 @@
 All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 [semver](https://semver.org).
 
+## 3.6.5 (2026-12-22)
+
+- Fixes a regression in 3.6.4: after the `downloadAttachment` timeout was limited to the wait for the response, a download whose body stalled could hang forever when no `signal` was passed. The body now has an inactivity limit: the same `timeoutMs` (default 15 s), restarted by every chunk that arrives, so a slow download that keeps moving still finishes, however long it takes, and one that goes silent ends with a `TimeoutError`.
+- There is no whole-body deadline any more (3.6.3 and earlier cut every download off after `timeoutMs`). A caller who wants a limit on the whole download passes a `signal` (for example `AbortSignal.timeout(60_000)`) and, for size, `maxBytes`.
+- A `maxBytes` that is exceeded while streaming now also cancels the connection (before, it was left open).
+- `helloTimeoutMs` set to 0, a negative number, NaN, Infinity or more than 2147483647 now means the default of 30 seconds instead of dropping every connection.
+
 ## 3.6.4 (2026-12-22)
 
 - The gateway gives up on a connection that does not send HELLO within 30 seconds and connects again with the usual backoff, instead of waiting forever for a server that accepts the connection but never answers. The limit is the new gateway option `helloTimeoutMs` (default 30000), the same as in the Go SDK.
