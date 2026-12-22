@@ -131,14 +131,23 @@ export class RestCore {
     const shown = redactPath(path)
     for (let attempt = 0; ; attempt++) {
       await this.acquire(bucket, opts.signal)
-      const timeout = AbortSignal.timeout(opts.timeoutMs ?? this.timeoutMs)
-      const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
+      // The timeout bounds the wait for the response headers only: a large
+      // attachment may stream for longer. The caller's signal and maxBytes
+      // bound the body.
+      const timeout = new AbortController()
+      const timer = setTimeout(() => timeout.abort(new DOMException('The operation timed out.', 'TimeoutError')), opts.timeoutMs ?? this.timeoutMs)
+      const signal = opts.signal ? AbortSignal.any([opts.signal, timeout.signal]) : timeout.signal
       const headers: Record<string, string> = {
         Authorization: `Bot ${this.#token}`,
         'User-Agent': this.userAgent,
       }
       this.logger?.debug?.(`rest ${method} ${shown}`)
-      const res = await this.fetch(method, path, { method, headers, signal, redirect: 'manual' })
+      let res: Response
+      try {
+        res = await this.fetch(method, path, { method, headers, signal, redirect: 'manual' })
+      } finally {
+        clearTimeout(timer)
+      }
       if (res.status === 429) {
         const wait = await this.noteRateLimit(res, bucket, { method, path: shown, key, attempt, maxRetries: this.maxRetries })
         if (wait.willRetry) continue

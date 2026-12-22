@@ -5,6 +5,8 @@ import { Emitter, toError } from '../emitter.ts'
 import type { GatewayFrame, PresenceData, Ready } from '../types/gateway.ts'
 import { assertSecureUrl, isRecord, type Logger } from '../util.ts'
 import { VERSION } from '../version.ts'
+import { Deadline } from './deadline.ts'
+import type { GatewayEvents, Pending } from './events.ts'
 import { Heartbeat, heartbeatInterval } from './heartbeat.ts'
 import { Outbox } from './outbox.ts'
 import {
@@ -20,6 +22,8 @@ import {
 } from './policy.ts'
 import { presenceFrame } from './presence.ts'
 import { defaultWebSocketFactory, frameText, type WebSocketFactory, type WebSocketLike } from './socket.ts'
+
+export type { GatewayCloseInfo, GatewayEvents } from './events.ts'
 
 export interface GatewayOptions {
   token: string
@@ -38,31 +42,10 @@ export interface GatewayOptions {
   reconnect?: BackoffOptions
   /** How long after a drop a RESUME is tried; the server keeps sessions 2 minutes. Default 110000 ms. */
   resumeWindowMs?: number
+  /** How long a connection may take to deliver HELLO after it was started (upgrade included). Default 30000 ms, as in the Go SDK. */
+  helloTimeoutMs?: number
   /** Randomness of jitter and backoff (tests make it fixed). */
   random?: () => number
-}
-
-export interface GatewayCloseInfo {
-  code: number
-  reason: string
-  /** Whether the gateway connects again by itself. */
-  reconnect: boolean
-}
-
-export type GatewayEvents = {
-  ready: [ready: Ready]
-  resumed: []
-  dispatch: [name: string, data: unknown, seq: number]
-  close: [info: GatewayCloseInfo]
-  error: [error: Error]
-  debug: [message: string]
-}
-
-interface Pending {
-  promise: Promise<Ready>
-  resolve: (r: Ready) => void
-  reject: (e: Error) => void
-  settled: boolean
 }
 
 function intentBits(i: number | readonly number[]): number {
@@ -85,6 +68,7 @@ export class Gateway extends Emitter<GatewayEvents> {
   private identified = false
   private stopped = true
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined
+  private readonly helloDeadline = new Deadline()
   private presence: PresenceData | undefined
   private pending: Pending | undefined
 
@@ -128,6 +112,7 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.generation++
     clearTimeout(this.reconnectTimer)
     this.reconnectTimer = undefined
+    this.helloDeadline.stop()
     this.heartbeat.stop()
     this.outbox.reset()
     this.settle(new Error('the gateway was closed'))
@@ -191,6 +176,10 @@ export class Gateway extends Emitter<GatewayEvents> {
       return
     }
     this.ws = ws
+    // The heartbeat that detects dead connections starts only at HELLO.
+    this.helloDeadline.start(this.#o.helloTimeoutMs ?? 30_000, () => {
+      if (this.ws === ws && !this.stopped) this.dropConnection(ZOMBIE_CLOSE_CODE, 'no HELLO from the gateway')
+    })
     ws.addEventListener('message', (ev) => {
       if (this.ws === ws) this.onFrame(frameText(ev.data))
     })
@@ -253,6 +242,7 @@ export class Gateway extends Emitter<GatewayEvents> {
   private onHello(d: unknown): void {
     const ws = this.ws
     if (!ws) return
+    this.helloDeadline.stop()
     const interval = heartbeatInterval(d)
     if (interval === undefined) {
       this.dropConnection(ZOMBIE_CLOSE_CODE, 'HELLO without a heartbeat interval')
@@ -324,6 +314,8 @@ export class Gateway extends Emitter<GatewayEvents> {
   private onResumed(): void {
     this.markAlive()
     this.debug('resumed')
+    // The status belongs to the connection that ended: set it again.
+    if (this.presence) this.outbox.send({ op: GatewayOp.PresenceUpdate, d: presenceFrame(this.presence) })
     this.emit('resumed')
   }
 
@@ -352,6 +344,7 @@ export class Gateway extends Emitter<GatewayEvents> {
   private onClose(code: number, reason: string): void {
     this.ws = undefined
     this.identified = false
+    this.helloDeadline.stop()
     this.heartbeat.stop()
     this.outbox.reset()
     if (this.stopped) return
