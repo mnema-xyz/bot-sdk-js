@@ -43,9 +43,14 @@ export interface GatewayOptions {
   /** How long after a drop a RESUME is tried; the server keeps sessions 2 minutes. Default 110000 ms. */
   resumeWindowMs?: number
   /** How long a connection may take to deliver HELLO after it was started (upgrade included). Default 30000 ms, as in the Go SDK. */
-  helloTimeoutMs?: number
+  helloTimeoutMs?: number // 0, NaN or out of range: the default
   /** Randomness of jitter and backoff (tests make it fixed). */
   random?: () => number
+}
+
+/** The HELLO limit: a value that is not a usable timer delay (0, NaN, negative, above 2^31-1) means the default. */
+function helloTimeout(ms: number | undefined): number {
+  return ms !== undefined && Number.isFinite(ms) && ms > 0 && ms <= 2_147_483_647 ? ms : 30_000
 }
 
 function intentBits(i: number | readonly number[]): number {
@@ -177,7 +182,7 @@ export class Gateway extends Emitter<GatewayEvents> {
     }
     this.ws = ws
     // The heartbeat that detects dead connections starts only at HELLO.
-    this.helloDeadline.start(this.#o.helloTimeoutMs ?? 30_000, () => {
+    this.helloDeadline.start(helloTimeout(this.#o.helloTimeoutMs), () => {
       if (this.ws === ws && !this.stopped) this.dropConnection(ZOMBIE_CLOSE_CODE, 'no HELLO from the gateway')
     })
     ws.addEventListener('message', (ev) => {
