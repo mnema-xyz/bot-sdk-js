@@ -145,18 +145,19 @@ export class RestCore {
       let res: Response
       try {
         res = await this.fetch(method, path, { method, headers, signal, redirect: 'manual' })
+        if (res.status === 429) {
+          const wait = await this.noteRateLimit(res, bucket, { method, path: shown, key, attempt, maxRetries: this.maxRetries })
+          if (wait.willRetry) continue
+          throw new RestError({ status: 429, method, path: shown, body: wait.body, retryAfter: wait.retryAfter, global: wait.global })
+        }
+        if (!res.ok) {
+          const body = await readBody(res)
+          if (res.status === 404) throw new NotFoundError({ status: 404, method, path: shown, body })
+          throw new RestError({ status: res.status, method, path: shown, body })
+        }
       } finally {
+        // Headers (and an error body) are bounded; a good body streams on.
         clearTimeout(timer)
-      }
-      if (res.status === 429) {
-        const wait = await this.noteRateLimit(res, bucket, { method, path: shown, key, attempt, maxRetries: this.maxRetries })
-        if (wait.willRetry) continue
-        throw new RestError({ status: 429, method, path: shown, body: wait.body, retryAfter: wait.retryAfter, global: wait.global })
-      }
-      if (!res.ok) {
-        const body = await readBody(res)
-        if (res.status === 404) throw new NotFoundError({ status: 404, method, path: shown, body })
-        throw new RestError({ status: res.status, method, path: shown, body })
       }
       return processAttachmentStream(res, opts.maxBytes)
     }
