@@ -159,7 +159,9 @@ export class RestCore {
         // Headers (and an error body) are bounded; a good body streams on.
         clearTimeout(timer)
       }
-      return processAttachmentStream(res, opts.maxBytes)
+      // The body may take as long as it needs while data keeps arriving; the
+      // same limit now runs between chunks (it is armed only while a read waits).
+      return processAttachmentStream(res, opts.maxBytes, { ms: opts.timeoutMs ?? this.timeoutMs, abort: (r) => timeout.abort(r) })
     }
   }
 
@@ -293,7 +295,7 @@ function parseFilename(disposition: string | null): string | undefined {
   return match?.[1] ?? match?.[2] ?? undefined
 }
 
-function processAttachmentStream(res: Response, maxBytes?: number): DownloadedAttachment {
+function processAttachmentStream(res: Response, maxBytes?: number, idle?: { ms: number; abort: (reason: unknown) => void }): DownloadedAttachment {
   const contentType = res.headers.get('content-type') ?? 'application/octet-stream'
   const cl = res.headers.get('content-length')
   const size = cl !== null && !Number.isNaN(Number.parseInt(cl, 10)) ? Number.parseInt(cl, 10) : undefined
@@ -304,30 +306,45 @@ function processAttachmentStream(res: Response, maxBytes?: number): DownloadedAt
     throw new MaxBytesExceededError(maxBytes, size)
   }
 
-  const rawStream = res.body ?? new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.close()
-    },
-  })
+  const reader = (res.body ?? new Blob([]).stream()).getReader()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const disarm = () => {
+    clearTimeout(timer)
+    timer = undefined
+  }
+  // An inactivity limit: it runs while a read waits for the server, and ends the
+  // download (the request is aborted, so the read rejects) when nothing arrives.
+  const arm = () => {
+    disarm()
+    if (idle) timer = setTimeout(() => idle.abort(new DOMException('The operation timed out.', 'TimeoutError')), idle.ms)
+  }
 
   let totalBytes = 0
-  const transform = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      totalBytes += chunk.byteLength
-      if (maxBytes !== undefined && totalBytes > maxBytes) {
-        controller.error(new MaxBytesExceededError(maxBytes, totalBytes))
-        return
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      arm()
+      try {
+        const { done, value } = await reader.read()
+        disarm()
+        if (done) return controller.close()
+        totalBytes += value.byteLength
+        if (maxBytes !== undefined && totalBytes > maxBytes) {
+          void reader.cancel().catch(() => {})
+          return controller.error(new MaxBytesExceededError(maxBytes, totalBytes))
+        }
+        controller.enqueue(value)
+      } catch (err) {
+        disarm()
+        controller.error(err)
       }
-      controller.enqueue(chunk)
+    },
+    cancel(reason) {
+      disarm()
+      return reader.cancel(reason)
     },
   })
 
-  return {
-    contentType,
-    size,
-    filename,
-    stream: rawStream.pipeThrough(transform),
-  }
+  return { contentType, size, filename, stream }
 }
 
 /** The longest 429 wait the client takes on its own, in seconds. */
