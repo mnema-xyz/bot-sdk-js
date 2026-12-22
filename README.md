@@ -102,7 +102,7 @@ new Client({ baseUrl, token, intents, presence?, logger?, rest?, gateway? })
   `Competing` (5).
 - `logger`: anything with `debug`, `info`, `warn`, `error` (for example `console`).
 - `rest`: `timeoutMs`, `maxRetries`, `localRateLimits`, `onRateLimit`, `fetch`, `userAgent`.
-- `gateway`: `url` (a fixed address), `reconnect`, `resumeWindowMs`, `webSocketFactory`, `properties` (IDENTIFY's).
+- `gateway`: `url` (a fixed address), `reconnect`, `resumeWindowMs`, `helloTimeoutMs` (30 s), `webSocketFactory`, `properties` (IDENTIFY's).
 
 ### Events
 
@@ -180,7 +180,7 @@ const { contentType, size, filename, stream } = await client.rest.downloadAttach
 - Needs Mnema Talk 3.3.0 or newer (bots can download attachments from that release on).
 - Returns `{ contentType, size, filename, stream }`, where `stream` is a `ReadableStream<Uint8Array>`.
 - `maxBytes`: aborts and throws `MaxBytesExceededError` if the server's `Content-Length` header or the bytes read while streaming exceed the limit.
-- `timeoutMs`: request timeout in milliseconds (defaults to `rest.timeoutMs`, 15 s).
+- `timeoutMs`: how long to wait for the response headers, in milliseconds (defaults to `rest.timeoutMs`, 15 s); the body may stream for longer, bound by `signal` and `maxBytes`.
 - `signal`: optional `AbortSignal` to cancel the download.
 - Throws `NotFoundError` (status 404) when the attachment does not exist, the message was deleted/expired, or the bot lacks permission to view the channel/DM.
 

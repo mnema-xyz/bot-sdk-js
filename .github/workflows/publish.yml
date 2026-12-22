@@ -31,6 +31,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       new: ${{ steps.version.outputs.new }}
+      release_missing: ${{ steps.version.outputs.release_missing }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,6 +43,8 @@ jobs:
 
       - name: Is this version new?
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="$(node -p 'require("./package.json").version')"
@@ -52,6 +55,15 @@ jobs:
             echo "$version is on npm already: nothing to publish"
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+          # A publish that succeeded but whose release step failed is finished by the next run.
+          if out="$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" 2>&1)"; then
+            echo "release_missing=false" >> "$GITHUB_OUTPUT"
+          elif grep -qi 'release not found' <<<"$out"; then
+            echo "release_missing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::could not tell whether release v$version exists: $out"
+            exit 1
           fi
 
       - name: Install
@@ -82,7 +94,7 @@ jobs:
 
   publish:
     needs: build
-    if: needs.build.outputs.new == 'true'
+    if: needs.build.outputs.new == 'true' || needs.build.outputs.release_missing == 'true'
     # The `npm` environment carries a deployment-branch policy (main only); see
     # CONTRIBUTING.md. npm's trusted publisher may be registered with or without it.
     environment: npm
@@ -103,12 +115,14 @@ jobs:
           node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$v" \
             || { echo "::error::npm $v is older than 11.5.1, which trusted publishing needs"; exit 1; }
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - if: needs.build.outputs.new == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: package
           path: pkg
 
       - name: Tarball matches the checked version
+        if: needs.build.outputs.new == 'true'
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
@@ -117,20 +131,32 @@ jobs:
           [ "$got" = "@mnema-xyz/bot-sdk@$VERSION" ] || { echo "::error::tarball is $got, expected @mnema-xyz/bot-sdk@$VERSION"; exit 1; }
 
       - name: Publish to npm
+        if: needs.build.outputs.new == 'true'
         run: npm publish ./pkg/package.tgz --provenance --access public --ignore-scripts
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # a late release finds the version bump in the history
 
       - name: Tag and GitHub release
+        if: needs.build.outputs.release_missing == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
+          NEW: ${{ needs.build.outputs.new }}
         run: |
           set -euo pipefail
           notes="$(awk -v v="$VERSION" '$0 ~ "^## "v" " {on=1; next} on && /^## / {exit} on' CHANGELOG.md)"
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$VERSION" \
+          target="$GITHUB_SHA"
+          if [ "$NEW" != true ]; then
+            # Already on npm: the release belongs to the commit that set this version
+            # (the merged release pull request), not to whatever main is now.
+            target="$(git log -1 --format=%H -S"\"version\": \"$VERSION\"" -- package.json)"
+            [ -n "$target" ] && git merge-base --is-ancestor "$target" "$GITHUB_SHA" \
+              || { echo "::error::cannot find the commit that released $VERSION"; exit 1; }
+          fi
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$target" --title "v$VERSION" \
             --notes "${notes}
 
           npm: https://www.npmjs.com/package/@mnema-xyz/bot-sdk/v/$VERSION"

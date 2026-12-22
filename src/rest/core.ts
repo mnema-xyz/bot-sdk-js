@@ -131,23 +131,33 @@ export class RestCore {
     const shown = redactPath(path)
     for (let attempt = 0; ; attempt++) {
       await this.acquire(bucket, opts.signal)
-      const timeout = AbortSignal.timeout(opts.timeoutMs ?? this.timeoutMs)
-      const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
+      // The timeout bounds the wait for the response headers only: a large
+      // attachment may stream for longer. The caller's signal and maxBytes
+      // bound the body.
+      const timeout = new AbortController()
+      const timer = setTimeout(() => timeout.abort(new DOMException('The operation timed out.', 'TimeoutError')), opts.timeoutMs ?? this.timeoutMs)
+      const signal = opts.signal ? AbortSignal.any([opts.signal, timeout.signal]) : timeout.signal
       const headers: Record<string, string> = {
         Authorization: `Bot ${this.#token}`,
         'User-Agent': this.userAgent,
       }
       this.logger?.debug?.(`rest ${method} ${shown}`)
-      const res = await this.fetch(method, path, { method, headers, signal, redirect: 'manual' })
-      if (res.status === 429) {
-        const wait = await this.noteRateLimit(res, bucket, { method, path: shown, key, attempt, maxRetries: this.maxRetries })
-        if (wait.willRetry) continue
-        throw new RestError({ status: 429, method, path: shown, body: wait.body, retryAfter: wait.retryAfter, global: wait.global })
-      }
-      if (!res.ok) {
-        const body = await readBody(res)
-        if (res.status === 404) throw new NotFoundError({ status: 404, method, path: shown, body })
-        throw new RestError({ status: res.status, method, path: shown, body })
+      let res: Response
+      try {
+        res = await this.fetch(method, path, { method, headers, signal, redirect: 'manual' })
+        if (res.status === 429) {
+          const wait = await this.noteRateLimit(res, bucket, { method, path: shown, key, attempt, maxRetries: this.maxRetries })
+          if (wait.willRetry) continue
+          throw new RestError({ status: 429, method, path: shown, body: wait.body, retryAfter: wait.retryAfter, global: wait.global })
+        }
+        if (!res.ok) {
+          const body = await readBody(res)
+          if (res.status === 404) throw new NotFoundError({ status: 404, method, path: shown, body })
+          throw new RestError({ status: res.status, method, path: shown, body })
+        }
+      } finally {
+        // Headers (and an error body) are bounded; a good body streams on.
+        clearTimeout(timer)
       }
       return processAttachmentStream(res, opts.maxBytes)
     }
