@@ -3,6 +3,13 @@
 All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 [semver](https://semver.org).
 
+## 3.6.4 (2026-12-22)
+
+- The gateway gives up on a connection that does not send HELLO within 30 seconds and connects again with the usual backoff, instead of waiting forever for a server that accepts the connection but never answers. The limit is the new gateway option `helloTimeoutMs` (default 30000), the same as in the Go SDK.
+- The bot's status and activity are sent again after a resumed connection (RESUMED). The server resets the status when a connection ends, so a bot that set one lost it at the first reconnect.
+- Behaviour change: the `timeoutMs` of `downloadAttachment` (default 15 s) now only bounds the wait for the response, error answers included. Before, it also cut off the body, so an attachment that took longer than that to arrive failed. The body now streams for as long as it needs; to bound it, pass a `signal` or `maxBytes`.
+- Publishing: a run that finds the version already on npm but without its GitHub release now creates the release.
+
 ## 3.6.3 (2026-12-18)
 
 - The bot token is held in a `#private` field of the REST core and the gateway options, so `console.log`, `util.inspect` and `JSON.stringify` of a `Client`, `RestClient` or `Gateway` no longer print it (R10-02).
