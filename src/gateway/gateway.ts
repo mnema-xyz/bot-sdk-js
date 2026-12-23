@@ -3,7 +3,7 @@
 import { GatewayOp } from '../constants.ts'
 import { Emitter, toError } from '../emitter.ts'
 import type { GatewayFrame, PresenceData, Ready } from '../types/gateway.ts'
-import { assertSecureUrl, isRecord, type Logger } from '../util.ts'
+import { assertSecureUrl, isRecord, timerMs, type Logger } from '../util.ts'
 import { VERSION } from '../version.ts'
 import { Deadline } from './deadline.ts'
 import type { GatewayEvents, Pending } from './events.ts'
@@ -40,17 +40,12 @@ export interface GatewayOptions {
   allowInsecure?: boolean
   webSocketFactory?: WebSocketFactory
   reconnect?: BackoffOptions
-  /** How long after a drop a RESUME is tried; the server keeps sessions 2 minutes. Default 110000 ms. */
-  resumeWindowMs?: number
+  /** How long after a drop a RESUME is tried, 0 for never; the server keeps sessions 2 minutes. Default 110000 ms. */
+  resumeWindowMs?: number // NaN: the default
   /** How long a connection may take to deliver HELLO after it was started (upgrade included). Default 30000 ms, as in the Go SDK. */
   helloTimeoutMs?: number // 0, NaN or out of range: the default
   /** Randomness of jitter and backoff (tests make it fixed). */
   random?: () => number
-}
-
-/** The HELLO limit: a value that is not a usable timer delay (below 1, NaN, negative, above 2^31-1) means the default. */
-function helloTimeout(ms: number | undefined): number {
-  return ms !== undefined && Number.isFinite(ms) && ms >= 1 && ms <= 2_147_483_647 ? ms : 30_000
 }
 
 function intentBits(i: number | readonly number[]): number {
@@ -83,9 +78,9 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.#o = options
     this.presence = options.presence
     this.backoff = {
-      minDelayMs: options.reconnect?.minDelayMs ?? 1000,
-      maxDelayMs: options.reconnect?.maxDelayMs ?? 60_000,
-      rateLimitedDelayMs: options.reconnect?.rateLimitedDelayMs ?? 30_000,
+      minDelayMs: timerMs(options.reconnect?.minDelayMs, 1000),
+      maxDelayMs: timerMs(options.reconnect?.maxDelayMs, 60_000),
+      rateLimitedDelayMs: timerMs(options.reconnect?.rateLimitedDelayMs, 30_000),
     }
     this.heartbeat = new Heartbeat(() => this.sendHeartbeat(), () => this.onZombie(), options.random)
   }
@@ -182,7 +177,7 @@ export class Gateway extends Emitter<GatewayEvents> {
     }
     this.ws = ws
     // The heartbeat that detects dead connections starts only at HELLO.
-    this.helloDeadline.start(helloTimeout(this.#o.helloTimeoutMs), () => {
+    this.helloDeadline.start(timerMs(this.#o.helloTimeoutMs, 30_000), () => {
       if (this.ws === ws && !this.stopped) this.dropConnection(ZOMBIE_CLOSE_CODE, 'no HELLO from the gateway')
     })
     ws.addEventListener('message', (ev) => {
@@ -199,7 +194,8 @@ export class Gateway extends Emitter<GatewayEvents> {
   private canResume(): boolean {
     if (!this.sessionId || this.seq === null) return false
     const since = this.droppedAt === undefined ? 0 : Date.now() - this.droppedAt
-    return since < (this.#o.resumeWindowMs ?? 110_000)
+    const windowMs = this.#o.resumeWindowMs ?? Number.NaN
+    return since < (Number.isNaN(windowMs) ? 110_000 : windowMs)
   }
 
   // Nothing the server sends may throw out of the socket's listener: Node

@@ -32,7 +32,7 @@ export { Client, gatewayUrlFor, type ClientEvents, type ClientOptions } from './
 export { CommandManager } from './client/commands.ts'
 export { Interaction, type EditData, type ReplyData } from './client/interaction.ts'
 
-export { RestClient, type DownloadAttachmentOptions, type DownloadedAttachment } from './rest/client.ts'
+export { RestClient, type DownloadAttachmentOptions, type DownloadedAttachment, type UploadFileOptions } from './rest/client.ts'
 export { MaxBytesExceededError, NotFoundError, RequestFailedError, ResponseTooLargeError, RestError } from './rest/error.ts'
 export type { DownloadOptions, RateLimitInfo, RequestOptions, RestOptions } from './rest/core.ts'
 
