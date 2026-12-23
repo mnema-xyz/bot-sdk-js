@@ -3,7 +3,7 @@
 All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 [semver](https://semver.org).
 
-## Unreleased
+## 3.7.0 (2026-12-23)
 
 - `connect()` after `close()` on a bot that had been online now resolves. Before, within the server's 2 minutes the SDK resumed the old session, which sends no `READY`, so the bot was online and `connect()` never settled. `close()` now drops the session: the next `connect()` identifies, events sent in between are not replayed, and `gateway.session` is undefined after `close()`.
 - Behaviour change: an upload gets time according to its size. Before, `uploadFile` ended after `rest.timeoutMs` (15 s) even while the file was still being sent, so a large file on a slow line failed every time. One attempt may now take `rest.timeoutMs` plus 1 s per 128 KB of the file; a `form` sent through `request()` gets the same.
