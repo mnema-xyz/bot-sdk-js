@@ -115,6 +115,8 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.helloDeadline.stop()
     this.heartbeat.stop()
     this.outbox.reset()
+    // The next connect() identifies: a resumed session gets no READY.
+    this.sessionId = undefined
     this.settle(new Error('the gateway was closed'))
     const ws = this.ws
     this.ws = undefined

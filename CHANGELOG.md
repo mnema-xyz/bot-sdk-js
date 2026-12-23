@@ -5,6 +5,7 @@ All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 
 ## Unreleased
 
+- `connect()` after `close()` on a bot that had been online now resolves. Before, within the server's 2 minutes the SDK resumed the old session, which sends no `READY`, so the bot was online and `connect()` never settled. `close()` now drops the session: the next `connect()` identifies, events sent in between are not replayed, and `gateway.session` is undefined after `close()`.
 - Behaviour change: an upload gets time according to its size. Before, `uploadFile` ended after `rest.timeoutMs` (15 s) even while the file was still being sent, so a large file on a slow line failed every time. One attempt may now take `rest.timeoutMs` plus 1 s per 128 KB of the file; a `form` sent through `request()` gets the same.
 - `uploadFile` takes a third, optional argument with `timeoutMs` (replaces that default) and `signal` (cancels the upload); `request()` takes `timeoutMs` too.
 - `client.close()` during `client.connect()` now stops it. Before, a bot closed while its token was being checked went online all the same and kept the process alive. The request under way is cancelled, `connect()` rejects with "the gateway was closed" (as it did when the close came a moment later), and a bot stopped that early can be started again.
