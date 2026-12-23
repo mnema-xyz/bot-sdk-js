@@ -13,10 +13,10 @@ import type {
   Message,
   UploadFileData,
 } from '../types/messages.ts'
-import { RestCore, type DownloadOptions, type DownloadedAttachment, type RequestOptions, type RestOptions } from './core.ts'
+import { RestCore, type DownloadOptions, type DownloadedAttachment, type RequestOptions, type RestOptions, type UploadFileOptions } from './core.ts'
 
 export type DownloadAttachmentOptions = DownloadOptions
-export type { DownloadedAttachment }
+export type { DownloadedAttachment, UploadFileOptions }
 
 /**
  * One path segment. encodeURIComponent leaves '.' and '..' alone, and the URL
@@ -95,8 +95,12 @@ export class RestClient {
     return this.core.request('DELETE', `/channels/${seg(channelId)}/messages/${seg(messageId)}/reactions/${seg(emoji)}/@me`)
   }
 
-  /** Uploads a file (multipart `file`), with an optional caption. */
-  uploadFile(channelId: string, data: UploadFileData): Promise<Message> {
+  /**
+   * Uploads a file (multipart `file`), with an optional caption. One attempt
+   * may take the client's timeoutMs (15 s) plus 1 s per 128 KB of the file;
+   * `timeoutMs` sets another limit, `signal` cancels.
+   */
+  uploadFile(channelId: string, data: UploadFileData, options?: UploadFileOptions): Promise<Message> {
     const form = new FormData()
     const blob = data.file instanceof Blob ? data.file : new Blob([data.file as Uint8Array<ArrayBuffer>], data.contentType ? { type: data.contentType } : {})
     // The text fields go first: the server reads them before it streams the
@@ -106,7 +110,7 @@ export class RestClient {
     if (data.parent_id !== undefined) form.append('parent_id', data.parent_id)
     if (data.reply_to_id !== undefined) form.append('reply_to_id', data.reply_to_id)
     form.append('file', blob, data.name)
-    return this.core.request('POST', `/channels/${seg(channelId)}/upload`, { form })
+    return this.core.request('POST', `/channels/${seg(channelId)}/upload`, { ...options, form })
   }
 
   /**

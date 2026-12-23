@@ -141,11 +141,11 @@ on `error`.
 | `editMessage(channelId, messageId, { content?, components?, allowed_mentions? })` | `PATCH /channels/{id}/messages/{id}` |
 | `deleteMessage(channelId, messageId)` | `DELETE /channels/{id}/messages/{id}` |
 | `addReaction(channelId, messageId, emoji)`, `removeReaction(...)` | `PUT`, `DELETE .../reactions/{emoji}/@me` |
-| `uploadFile(channelId, { file: Blob \| Buffer, name, content?, contentType?, allowed_mentions?, parent_id?, reply_to_id? })` | `POST /channels/{id}/upload` |
+| `uploadFile(channelId, { file: Blob \| Buffer, name, content?, contentType?, allowed_mentions?, parent_id?, reply_to_id? }, { signal?, timeoutMs? })` | `POST /channels/{id}/upload` |
 | `downloadAttachment(id, { maxBytes?, signal?, timeoutMs? })` | `GET /media/{id}` |
 | `listMembers()`, `getMember(userId)` | `GET /members`, `GET /members/{id}` |
 | `listCommands()`, `setCommands(list)`, `createCommand(cmd)`, `deleteCommand(id)` | `/commands` |
-| `request(method, path, { query, body, form, signal })` | any route under `/api/bot/v1` |
+| `request(method, path, { query, body, form, signal, timeoutMs })` | any route under `/api/bot/v1` |
 
 `lifetime_seconds` (60 to 2,592,000, at most the community's ceiling) makes the
 server delete the message that long after it is stored; such a message carries
@@ -167,6 +167,18 @@ token replaced there too (`cause` is kept only on routes without a token);
 aborts and timeouts are thrown as they are. The client reads at most 16 MiB
 of a JSON or error answer (the same bound as the Go SDK); a larger one is
 cancelled and throws `ResponseTooLargeError` with `status` and `maxBytes`.
+
+### Uploading files
+
+```ts
+await client.rest.uploadFile(channelId, { file, name: 'video.mp4' }, { timeoutMs: 10 * 60_000 })
+```
+
+The third argument of `uploadFile` is optional:
+- `timeoutMs`: the longest one attempt may take, the answer included, in milliseconds. The default grows with the file: `rest.timeoutMs` (15 s) plus 1 s per 128 KB, which is enough for an uplink of a little more than 1 Mbit/s (a file of 50 MB gets about 7 minutes). An upload that takes longer ends with a `TimeoutError`.
+- `signal`: optional `AbortSignal` to cancel the upload.
+
+A `form` sent through `request()` gets the same time for its files and takes the same two options.
 
 ### Downloading attachments
 
@@ -298,7 +310,8 @@ and the interaction answers. The full rules are in
   60 seconds is not waited for: it throws at once. `onRateLimit` is told about
   every 429. A `GET` that answers `502`, `503` or `504` is also sent again
   (up to `maxRetries` times, after 0.5 s, 1 s, 2 s, ...). Slow mode answers 429 the same way. Each attempt times out after
-  `timeoutMs` (15 s); pass `signal` to `request` to cancel.
+  `timeoutMs` (15 s, [more when it sends a file](#uploading-files)); pass
+  `signal` to `request` or `uploadFile` to cancel.
 - **Gateway.** Frames from the bot are at most 4096 bytes (a bigger one throws
   `FrameTooLargeError`) and 120 a minute per connection: ordinary frames wait
   in a queue past 115, keeping room for heartbeats.

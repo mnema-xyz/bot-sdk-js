@@ -1,7 +1,7 @@
 // The request path of the REST client: buckets, retries after 429, timeouts
 // and the mapping of error answers to RestError.
 import { API_BASE_PATH } from '../constants.ts'
-import { assertSecureUrl, sleep, trimSlash, type Logger } from '../util.ts'
+import { assertSecureUrl, MAX_TIMER_MS, sleep, trimSlash, type Logger } from '../util.ts'
 import { VERSION } from '../version.ts'
 import { MaxBytesExceededError, NotFoundError, RequestFailedError, RestError } from './error.ts'
 import { readBody } from './body.ts'
@@ -12,7 +12,7 @@ export interface RestOptions {
   baseUrl: string
   /** The bot token (mnb_...). */
   token: string
-  /** Per attempt, default 15000 ms. */
+  /** Per attempt, default 15000 ms; a request that sends files gets 1 s more per 128 KB of them. */
   timeoutMs?: number
   /** Retries after a 429 (and after 502/503/504 on GET), default 3. */
   maxRetries?: number
@@ -54,8 +54,13 @@ export interface RequestOptions {
   body?: unknown
   /** Sent as multipart/form-data. */
   form?: FormData
+  /** Cancels the request, also while it waits for a rate limit. */
   signal?: AbortSignal
+  /** The longest one attempt may take, the answer included; replaces the client's timeoutMs and the time added for files. */
+  timeoutMs?: number
 }
+
+export type UploadFileOptions = Pick<RequestOptions, 'signal' | 'timeoutMs'>
 
 export interface DownloadOptions {
   maxBytes?: number
@@ -71,6 +76,17 @@ export interface DownloadedAttachment {
 }
 
 const RETRYABLE_GET = new Set([502, 503, 504])
+
+// A file needs time to be sent: with timeoutMs alone a slow uplink could never
+// deliver a large one. 128 KB a second is a little more than 1 Mbit/s.
+const UPLOAD_BYTES_PER_S = 128 * 1024
+
+/** The default limit of one attempt: timeoutMs, and the time the files of the form need. */
+function attemptMs(timeoutMs: number, form: FormData | undefined): number {
+  let bytes = 0
+  form?.forEach((v) => (bytes += typeof v === 'string' ? 0 : v.size))
+  return Math.min(timeoutMs + Math.ceil((bytes / UPLOAD_BYTES_PER_S) * 1000), MAX_TIMER_MS)
+}
 
 export class RestCore {
   readonly baseUrl: string
@@ -205,7 +221,7 @@ export class RestCore {
       headers['Content-Type'] = 'application/json'
       body = JSON.stringify(opts.body)
     }
-    const timeout = AbortSignal.timeout(this.timeoutMs)
+    const timeout = AbortSignal.timeout(opts.timeoutMs ?? attemptMs(this.timeoutMs, opts.form))
     const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
     this.logger?.debug?.(`rest ${method} ${redactPath(path)}`)
     // The bot API answers without redirects; one becomes a RestError with its

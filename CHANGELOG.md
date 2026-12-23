@@ -3,6 +3,11 @@
 All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 [semver](https://semver.org).
 
+## Unreleased
+
+- Behaviour change: an upload gets time according to its size. Before, `uploadFile` ended after `rest.timeoutMs` (15 s) even while the file was still being sent, so a large file on a slow line failed every time. One attempt may now take `rest.timeoutMs` plus 1 s per 128 KB of the file; a `form` sent through `request()` gets the same.
+- `uploadFile` takes a third, optional argument with `timeoutMs` (replaces that default) and `signal` (cancels the upload); `request()` takes `timeoutMs` too.
+
 ## 3.6.5 (2026-12-22)
 
 - Fixes a regression in 3.6.4: after the `downloadAttachment` timeout was limited to the wait for the response, a download whose body stalled could hang forever when no `signal` was passed. The body now has an inactivity limit: the same `timeoutMs` (default 15 s), restarted by every chunk that arrives, so a slow download that keeps moving still finishes, however long it takes, and one that goes silent ends with a `TimeoutError`.

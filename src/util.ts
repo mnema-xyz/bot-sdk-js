@@ -15,8 +15,8 @@ export function trimSlash(url: string): string {
   return url.slice(0, end)
 }
 
-// setTimeout fires at once for anything above 2^31-1 ms.
-const MAX_TIMER_MS = 2 ** 31 - 1
+/** The longest timer; setTimeout and AbortSignal.timeout fire at once for anything above it. */
+export const MAX_TIMER_MS = 2 ** 31 - 1
 
 /** A promise that resolves after ms (at most 2^31-1); the timer is cleared when signal aborts. */
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
