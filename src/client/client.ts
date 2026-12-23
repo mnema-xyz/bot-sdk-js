@@ -13,7 +13,7 @@ import type {
   Ready,
   ReadyUser,
 } from '../types/gateway.ts'
-import type { Message } from '../types/messages.ts'
+import type { GatewayInfo, Message } from '../types/messages.ts'
 import { trimSlash, type Logger } from '../util.ts'
 import { CommandManager } from './commands.ts'
 import { Interaction } from './interaction.ts'
@@ -83,6 +83,8 @@ export class Client extends Emitter<ClientEvents> {
   user: ReadyUser | undefined
 
   private readonly logger: Logger | undefined
+  /** Aborted by close(): cancels the requests a connect() waits for, and tells it to stop. */
+  private untilClose = new AbortController()
 
   constructor(options: ClientOptions) {
     super()
@@ -108,14 +110,21 @@ export class Client extends Emitter<ClientEvents> {
     this.wire()
   }
 
-  /** Checks the token (GET /users/@me) and connects the gateway; resolves with READY. */
+  /** Checks the token (GET /users/@me) and connects the gateway; resolves with READY, rejects when close() comes first. */
   async connect(): Promise<Ready> {
-    await this.rest.getMe()
+    const { signal } = this.untilClose
+    try {
+      await this.rest.request('GET', '/users/@me', { signal })
+    } finally {
+      signal.throwIfAborted() // close() came first, whatever became of the request
+    }
     return this.gateway.connect()
   }
 
-  /** Closes the gateway; no reconnect, no timer stays. */
+  /** Closes the gateway and ends a connect() under way; no reconnect, no timer stays. */
   close(): Promise<void> {
+    this.untilClose.abort(new Error('the gateway was closed'))
+    this.untilClose = new AbortController()
     return this.gateway.close()
   }
 
@@ -132,7 +141,7 @@ export class Client extends Emitter<ClientEvents> {
 
   private async findGatewayUrl(baseUrl: string, allowForeign: boolean): Promise<string> {
     try {
-      const url = (await this.rest.getGateway()).url
+      const { url } = await this.rest.request<GatewayInfo>('GET', '/gateway', { signal: this.untilClose.signal })
       if (allowForeign || sameGatewayHost(url, baseUrl)) return url
       this.emit('debug', 'GET /gateway named another host than baseUrl; deriving the address instead')
       return gatewayUrlFor(baseUrl)

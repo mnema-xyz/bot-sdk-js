@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, describe, test } from 'node:test'
 import { Client, Intents, Interaction, modal, RestError, textInput, type ClientEvents } from '../src/index.ts'
@@ -72,6 +73,62 @@ describe('connect', () => {
     client = new Client({ baseUrl: fake.httpUrl, token: 'mnb_wrong', intents: Intents.GuildMessages })
     await assert.rejects(client.connect(), (e: RestError) => e instanceof RestError && e.status === 401)
     assert.equal(fake.server.sockets.length, 0)
+  })
+})
+
+describe('close() during connect()', () => {
+  const closed = /^Error: the gateway was closed$/
+
+  /** A client whose first request for `route` gets no answer; `request` resolves with it once it has arrived. */
+  async function unanswered(route: string): Promise<{ c: Client; request: Promise<ServerResponse> }> {
+    const { promise: request, resolve } = Promise.withResolvers<ServerResponse>()
+    let held = false
+    fake = await startFakeGateway((req, res) => {
+      if (held || req.url !== `/api/bot/v1${route}`) return rest(req, res)
+      held = true
+      resolve(res)
+    })
+    client = new Client({ baseUrl: fake.httpUrl, token: 'mnb_t', intents: Intents.GuildMessages })
+    return { c: client, request }
+  }
+
+  for (const route of ['/users/@me', '/gateway']) {
+    test(`cancels GET ${route}, rejects connect() at once and leaves the bot offline`, async () => {
+      const { c, request } = await unanswered(route)
+      const rejected = assert.rejects(c.connect(), closed)
+      const cancelled = once(await request, 'close')
+      const start = Date.now()
+      await c.close()
+      await Promise.all([rejected, cancelled])
+      assert.ok(Date.now() - start < 5000, `took ${Date.now() - start} ms`)
+      assert.equal(fake!.server.sockets.length, 0)
+    })
+  }
+
+  test('leaves the bot offline when the token check is answered all the same', async () => {
+    fake = await startFakeGateway(rest)
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>()
+    // A custom fetch need not honour the signal.
+    const ignoresSignal = async (url: string | URL | Request, init?: RequestInit) => {
+      await answered
+      return fetch(url, { ...init, signal: null })
+    }
+    client = new Client({ baseUrl: fake.httpUrl, token: 'mnb_t', intents: Intents.GuildMessages, rest: { fetch: ignoresSignal } })
+    const rejected = assert.rejects(client.connect(), closed)
+    await client.close()
+    answer()
+    await rejected
+    assert.equal(fake.server.sockets.length, 0)
+  })
+
+  test('a later connect() goes online', async () => {
+    const { c, request } = await unanswered('/users/@me')
+    const rejected = assert.rejects(c.connect(), closed)
+    await request
+    await c.close()
+    assert.equal((await c.connect()).session_id, 'session-1')
+    await rejected
+    assert.equal(fake!.server.sockets.length, 1)
   })
 })
 

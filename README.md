@@ -66,7 +66,9 @@ await bot.connect()
 `connect()` checks the token (`GET /users/@me`), asks `GET /gateway` for the
 gateway address (or derives `wss://…/api/bot/v1/gateway` from `baseUrl`),
 identifies and resolves with `READY`; `client.user` is the bot from it.
-`client.close()` closes the gateway for good and leaves no timers behind.
+`client.close()` closes the gateway for good and leaves no timers behind; a
+`connect()` still under way is cancelled and rejects with "the gateway was
+closed".
 
 ### Examples
 
