@@ -51,6 +51,7 @@ export function closeMeaning(code: number): string {
   return MEANINGS[code] ?? 'connection closed'
 }
 
+/** The delays between connections. 0, NaN or out of range: the default. */
 export interface BackoffOptions {
   /** First delay, default 1000 ms. */
   minDelayMs?: number

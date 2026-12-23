@@ -106,6 +106,11 @@ new Client({ baseUrl, token, intents, presence?, logger?, rest?, gateway? })
 - `rest`: `timeoutMs`, `maxRetries`, `localRateLimits`, `onRateLimit`, `fetch`, `userAgent`.
 - `gateway`: `url` (a fixed address), `reconnect`, `resumeWindowMs`, `helloTimeoutMs` (30 s), `webSocketFactory`, `properties` (IDENTIFY's).
 
+Times are in milliseconds. A time that no timer can use (0, a negative number,
+NaN, more than 2147483647) means the default, for example
+`Number(process.env.DELAY)` when `DELAY` is not set. `resumeWindowMs` is the
+exception: 0 turns resuming off, and only NaN means the default.
+
 ### Events
 
 `client.on(event, listener)`, `client.once(...)`, `client.off(...)`; the

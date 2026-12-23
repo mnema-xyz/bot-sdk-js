@@ -1,7 +1,7 @@
 // The request path of the REST client: buckets, retries after 429, timeouts
 // and the mapping of error answers to RestError.
 import { API_BASE_PATH } from '../constants.ts'
-import { assertSecureUrl, MAX_TIMER_MS, sleep, trimSlash, type Logger } from '../util.ts'
+import { assertSecureUrl, MAX_TIMER_MS, sleep, timerMs, trimSlash, type Logger } from '../util.ts'
 import { VERSION } from '../version.ts'
 import { MaxBytesExceededError, NotFoundError, RequestFailedError, RestError } from './error.ts'
 import { readBody } from './body.ts'
@@ -12,7 +12,7 @@ export interface RestOptions {
   baseUrl: string
   /** The bot token (mnb_...). */
   token: string
-  /** Per attempt, default 15000 ms; a request that sends files gets 1 s more per 128 KB of them. */
+  /** Per attempt, default 15000 ms; a request that sends files gets 1 s more per 128 KB of them. 0, NaN or out of range: the default. */
   timeoutMs?: number
   /** Retries after a 429 (and after 502/503/504 on GET), default 3. */
   maxRetries?: number
@@ -56,7 +56,11 @@ export interface RequestOptions {
   form?: FormData
   /** Cancels the request, also while it waits for a rate limit. */
   signal?: AbortSignal
-  /** The longest one attempt may take, the answer included; replaces the client's timeoutMs and the time added for files. */
+  /**
+   * The longest one attempt may take, the answer included. Default: the
+   * client's timeoutMs plus 1 s per 128 KB of the files in `form`. 0, NaN or
+   * out of range: the default.
+   */
   timeoutMs?: number
 }
 
@@ -65,6 +69,7 @@ export type UploadFileOptions = Pick<RequestOptions, 'signal' | 'timeoutMs'>
 export interface DownloadOptions {
   maxBytes?: number
   signal?: AbortSignal
+  /** The wait for the headers, then the longest silence of the body. 0, NaN or out of range: the default, the client's timeoutMs. */
   timeoutMs?: number
 }
 
@@ -85,7 +90,7 @@ const UPLOAD_BYTES_PER_S = 128 * 1024
 function attemptMs(timeoutMs: number, form: FormData | undefined): number {
   let bytes = 0
   form?.forEach((v) => (bytes += typeof v === 'string' ? 0 : v.size))
-  return Math.min(timeoutMs + Math.ceil((bytes / UPLOAD_BYTES_PER_S) * 1000), MAX_TIMER_MS)
+  return Math.min(timeoutMs + (bytes / UPLOAD_BYTES_PER_S) * 1000, MAX_TIMER_MS)
 }
 
 export class RestCore {
@@ -108,7 +113,7 @@ export class RestCore {
     assertSecureUrl(o.baseUrl, o.allowInsecure)
     this.baseUrl = trimSlash(o.baseUrl)
     this.#token = o.token
-    this.timeoutMs = o.timeoutMs ?? 15_000
+    this.timeoutMs = timerMs(o.timeoutMs, 15_000)
     this.maxRetries = o.maxRetries ?? 3
     this.local = o.localRateLimits ?? true
     this.fetchImpl = o.fetch ?? globalThis.fetch.bind(globalThis)
@@ -145,13 +150,14 @@ export class RestCore {
     const key = bucketKey(method, path)
     const bucket = this.bucket(key)
     const shown = redactPath(path)
+    const limitMs = timerMs(opts.timeoutMs, this.timeoutMs)
     for (let attempt = 0; ; attempt++) {
       await this.acquire(bucket, opts.signal)
       // The timeout bounds the wait for the response headers only: a large
       // attachment may stream for longer. The caller's signal and maxBytes
       // bound the body.
       const timeout = new AbortController()
-      const timer = setTimeout(() => timeout.abort(new DOMException('The operation timed out.', 'TimeoutError')), opts.timeoutMs ?? this.timeoutMs)
+      const timer = setTimeout(() => timeout.abort(new DOMException('The operation timed out.', 'TimeoutError')), limitMs)
       const signal = opts.signal ? AbortSignal.any([opts.signal, timeout.signal]) : timeout.signal
       const headers: Record<string, string> = {
         Authorization: `Bot ${this.#token}`,
@@ -177,7 +183,7 @@ export class RestCore {
       }
       // The body may take as long as it needs while data keeps arriving; the
       // same limit now runs between chunks (it is armed only while a read waits).
-      return processAttachmentStream(res, opts.maxBytes, { ms: opts.timeoutMs ?? this.timeoutMs, abort: (r) => timeout.abort(r) })
+      return processAttachmentStream(res, opts.maxBytes, { ms: limitMs, abort: (r) => timeout.abort(r) })
     }
   }
 
@@ -221,7 +227,8 @@ export class RestCore {
       headers['Content-Type'] = 'application/json'
       body = JSON.stringify(opts.body)
     }
-    const timeout = AbortSignal.timeout(opts.timeoutMs ?? attemptMs(this.timeoutMs, opts.form))
+    const limitMs = timerMs(opts.timeoutMs, attemptMs(this.timeoutMs, opts.form))
+    const timeout = AbortSignal.timeout(Math.ceil(limitMs)) // it takes whole numbers only
     const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
     this.logger?.debug?.(`rest ${method} ${redactPath(path)}`)
     // The bot API answers without redirects; one becomes a RestError with its

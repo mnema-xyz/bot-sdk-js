@@ -18,6 +18,16 @@ export function trimSlash(url: string): string {
 /** The longest timer; setTimeout and AbortSignal.timeout fire at once for anything above it. */
 export const MAX_TIMER_MS = 2 ** 31 - 1
 
+/**
+ * A time option, or its default when no timer can use the value (absent, NaN,
+ * below 1, above MAX_TIMER_MS): a timer would fire at once. Plain JavaScript
+ * may pass the text of an environment variable, so it becomes a number first.
+ */
+export function timerMs(option: number | undefined, fallback: number): number {
+  const ms = Number(option)
+  return ms >= 1 && ms <= MAX_TIMER_MS ? ms : fallback
+}
+
 /** A promise that resolves after ms (at most 2^31-1); the timer is cleared when signal aborts. */
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
