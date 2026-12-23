@@ -214,6 +214,16 @@ describe('close', () => {
     assert.equal(fake.server.sockets.length, 1)
   })
 
+  test('connect() after close() identifies again and resolves with READY', { timeout: 2000 }, async () => {
+    fake = await startFakeGateway()
+    const g = gateway(fake.url)
+    await g.connect()
+    await g.close()
+    const kept = g.session
+    assert.equal((await g.connect()).session_id, 'session-2')
+    assert.equal(kept, undefined)
+  })
+
   test('close() while connecting rejects connect()', async () => {
     fake = await startFakeGateway(undefined, { onIdentify: () => {} })
     const g = gateway(fake.url)

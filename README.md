@@ -68,7 +68,8 @@ gateway address (or derives `wss://…/api/bot/v1/gateway` from `baseUrl`),
 identifies and resolves with `READY`; `client.user` is the bot from it.
 `client.close()` closes the gateway for good and leaves no timers behind; a
 `connect()` still under way is cancelled and rejects with "the gateway was
-closed".
+closed". A later `connect()` starts a new session: events sent in between are
+not replayed.
 
 ### Examples
 
