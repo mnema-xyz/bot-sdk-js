@@ -135,11 +135,7 @@ export class RestCore {
         if (wait.willRetry) continue
         throw new RestError({ status: 429, method, path: shown, body: wait.body, retryAfter: wait.retryAfter, global: wait.global })
       }
-      if (method === 'GET' && RETRYABLE_GET.has(res.status) && attempt < this.maxRetries) {
-        await res.body?.cancel()
-        await sleep(500 * 2 ** attempt, opts.signal)
-        continue
-      }
+      if (method === 'GET' && (await this.waitOutOutage(res, attempt, opts.signal))) continue
       return (await this.parse(res, method, shown)) as T
     }
   }
@@ -172,6 +168,7 @@ export class RestCore {
           if (wait.willRetry) continue
           throw new RestError({ status: 429, method, path: shown, body: wait.body, retryAfter: wait.retryAfter, global: wait.global })
         }
+        if (await this.waitOutOutage(res, attempt, opts.signal)) continue
         if (!res.ok) {
           const body = await readBody(res)
           if (res.status === 404) throw new NotFoundError({ status: 404, method, path: shown, body })
@@ -185,6 +182,14 @@ export class RestCore {
       // same limit now runs between chunks (it is armed only while a read waits).
       return processAttachmentStream(res, opts.maxBytes, { ms: limitMs, abort: (r) => timeout.abort(r) })
     }
+  }
+
+  /** Waits before a GET that met a short outage is sent again; false when res is not one, or the last answer. */
+  private async waitOutOutage(res: Response, attempt: number, signal?: AbortSignal): Promise<boolean> {
+    if (!RETRYABLE_GET.has(res.status) || attempt >= this.maxRetries) return false
+    await res.body?.cancel()
+    await sleep(500 * 2 ** attempt, signal)
+    return true
   }
 
   private bucket(key: string): Bucket {

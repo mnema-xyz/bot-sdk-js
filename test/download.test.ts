@@ -169,3 +169,33 @@ describe('downloadAttachment: timeouts, aborts and errors', () => {
     )
   })
 })
+
+describe('downloadAttachment in a short outage', () => {
+  for (const status of [502, 503, 504]) {
+    test(`a ${status} is tried again, as for every GET`, async () => {
+      const rest = await client((_req, res) => (server!.requests.length === 1 ? res.writeHead(status).end('busy') : res.writeHead(200).end('file')))
+      const { stream } = await rest.downloadAttachment('m1')
+      assert.equal((await readAll(stream)).toString(), 'file')
+      assert.equal(server!.requests.length, 2)
+    })
+  }
+
+  test('after the last retry the answer is thrown; a 500 is not tried again', async () => {
+    server = await startHttpServer((req, res) => res.writeHead(req.url.endsWith('gone') ? 503 : 500).end('no'))
+    const rest = new RestClient({ baseUrl: server.url, token: 'mnb_secret', maxRetries: 1 })
+    await assert.rejects(rest.downloadAttachment('gone'), (e: unknown) => e instanceof RestError && e.status === 503)
+    assert.equal(server.requests.length, 2)
+    await assert.rejects(rest.downloadAttachment('broken'), (e: unknown) => e instanceof RestError && e.status === 500)
+    assert.equal(server.requests.length, 3)
+  })
+
+  test('signal ends the wait for the next try', async () => {
+    const rest = await client((_req, res) => res.writeHead(503).end('busy'))
+    const abort = new AbortController()
+    const reason = new Error('no longer needed')
+    const download = rest.downloadAttachment('m1', { signal: abort.signal })
+    setTimeout(() => abort.abort(reason), 100)
+    await assert.rejects(download, (e) => e === reason)
+    assert.equal(server!.requests.length, 1)
+  })
+})
