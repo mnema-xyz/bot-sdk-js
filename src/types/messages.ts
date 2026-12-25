@@ -32,6 +32,10 @@ export interface Embed {
   image?: EmbedMedia
   thumbnail?: EmbedMedia
   fields?: EmbedField[]
+  /** The Talk this embed invites to; only the server sets it. */
+  talk_id?: string
+  /** On the record of a call in a conversation: "missed", nobody answered. Only the server sets it. */
+  call?: 'missed' | (string & {})
 }
 
 export interface Attachment {
@@ -44,6 +48,9 @@ export interface Attachment {
   filename?: string
   content_type?: string
   size?: number
+  /** A picture's size in pixels; absent for other files and for pictures uploaded before Mnema Talk 3.1. */
+  width?: number
+  height?: number
 }
 
 export interface ReactionSummary {
@@ -68,6 +75,8 @@ export interface ReplyPreview {
   avatar_url?: string
   content?: string
   has_attachments?: boolean
+  /** Every file of the quoted message was removed. */
+  attachments_removed?: boolean
   is_bot?: boolean
   is_webhook?: boolean
 }
@@ -86,6 +95,21 @@ export interface Poll {
   closes_at: string
   closed: boolean
   total_voters: number
+}
+
+/** A tag of a forum channel, on the posts that carry it. */
+export interface ForumTag {
+  id: string
+  channel_id: string
+  name: string
+  emoji?: string
+  /** A colour name (gray, red, orange, ...); absent for the plain look. */
+  color?: string
+  /** The tag's place in the forum's order, 1 is first. */
+  position: number
+  /** Only members with Manage messages apply and remove it. */
+  moderated: boolean
+  created_at: string
 }
 
 export interface Message {
@@ -124,7 +148,8 @@ export interface Message {
   pinned_by?: UserRef
   last_activity_at?: string
   title?: string
-  tags?: unknown[]
+  /** The tags of a forum post. */
+  tags?: ForumTag[]
   /** 64 on an ephemeral note (in a component interaction's message). */
   flags?: number
   /**
@@ -149,7 +174,13 @@ export interface Channel {
   sort_order: number
   slow_mode_seconds: number
   user_limit: number
+  /** auto_delete_hours in whole days (1 to 90), 0 when off or when only files are removed. */
   auto_delete_days?: number
+  /** After how many hours messages (or their files, see auto_delete_scope) are removed, 0 when off. */
+  auto_delete_hours?: number
+  auto_delete_scope?: 'all' | 'attachments' | (string & {})
+  /** The channel follows the community's default. */
+  auto_delete_follows_default?: boolean
   previous_slugs?: string[]
   is_lobby?: boolean
   is_stage?: boolean
