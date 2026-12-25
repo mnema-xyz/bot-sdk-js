@@ -19,7 +19,7 @@ function intentBits(i: number | readonly number[]): number {
   const list: readonly unknown[] | undefined = Array.isArray(i) ? i : undefined
   const bits = list?.every((b) => typeof b !== 'bigint') ? (list as number[]).reduce((a, b) => a | b, 0) : i
   if (typeof bits !== 'number' || !Number.isSafeInteger(bits)) {
-    throw new TypeError(`intents must be the sum of the Intents bits or a list of them (0 when the bot only answers interactions), got ${String(i)}`)
+    throw new TypeError(`intents must be the sum of the Intents bits or a list of them (0 when the bot only answers interactions), got ${String(i)} (${typeof i})`)
   }
   return bits
 }

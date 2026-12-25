@@ -41,6 +41,10 @@ describe('intents that cannot be sent', () => {
     })
   }
 
+  test('the message names the type: "512" is not 512', () => {
+    assert.throws(() => new Gateway(options({ intents: '512' })), /got 512 \(string\)$/)
+  })
+
   for (const [what, intents, sent] of [
     ['0', 0, 0], ['a sum', Intents.Guilds | Intents.GuildMessages, 513], ['a list', [1, 512], 513],
     ['an empty list', [], 0], ['a list with a gap', [512, undefined], 512],
