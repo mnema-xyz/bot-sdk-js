@@ -1,5 +1,5 @@
 // The `d` of PRESENCE_UPDATE (op 3), checked early: the
-// gateway closes with 4002 on a bad status or activity type.
+// gateway closes with 4002 on a bad status, activity type or text.
 import { ValidationError } from '../builders/validate.ts'
 import type { PresenceData } from '../types/gateway.ts'
 
@@ -10,7 +10,18 @@ export interface PresenceFrame {
   since: null
   afk: false
   status: string
-  activities: { name: string; type: number; state?: string }[]
+  activities: { name?: string; type: number; state?: string }[]
+}
+
+// The server shows 64 characters of an activity and drops the rest. Without a
+// cut here a long text fits into op 3 but not into the larger IDENTIFY of a
+// later connection, and the bot would never come back.
+const MAX_TEXT = 256
+
+function activityText(what: string, text: unknown): string | undefined {
+  if (text === undefined || text === null) return undefined
+  if (typeof text !== 'string') throw new ValidationError(`activity ${what} must be a string`)
+  return text.length > MAX_TEXT ? [...text].slice(0, MAX_TEXT).join('') : text
 }
 
 export function presenceFrame(p: PresenceData): PresenceFrame {
@@ -22,9 +33,9 @@ export function presenceFrame(p: PresenceData): PresenceFrame {
     if (!ACTIVITY_TYPES.has(p.activity.type)) {
       throw new ValidationError('activity type must be 0 playing, 2 listening, 3 watching, 4 custom or 5 competing')
     }
-    const a: PresenceFrame['activities'][number] = { name: p.activity.name, type: p.activity.type }
-    if (p.activity.state !== undefined) a.state = p.activity.state
-    activities.push(a)
+    const name = activityText('name', p.activity.name)
+    const state = activityText('state', p.activity.state)
+    activities.push({ ...(name !== undefined && { name }), type: p.activity.type, ...(state !== undefined && { state }) })
   }
   return { since: null, afk: false, status: p.status, activities }
 }

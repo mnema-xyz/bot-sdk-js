@@ -4,11 +4,11 @@ import { GatewayOp } from '../constants.ts'
 import { Emitter, toError } from '../emitter.ts'
 import type { GatewayFrame, PresenceData, Ready } from '../types/gateway.ts'
 import { assertSecureUrl, isRecord, timerMs, type Logger } from '../util.ts'
-import { VERSION } from '../version.ts'
 import { Deadline } from './deadline.ts'
 import type { GatewayEvents, Pending } from './events.ts'
 import { Heartbeat, heartbeatInterval } from './heartbeat.ts'
-import { Outbox } from './outbox.ts'
+import { identifyFrame } from './identify.ts'
+import { encodeFrame, Outbox } from './outbox.ts'
 import {
   backoffDelay,
   closeAction,
@@ -48,10 +48,6 @@ export interface GatewayOptions {
   random?: () => number
 }
 
-function intentBits(i: number | readonly number[]): number {
-  return typeof i === 'number' ? i : i.reduce((a, b) => a | b, 0)
-}
-
 export class Gateway extends Emitter<GatewayEvents> {
   readonly #o: GatewayOptions
   private readonly backoff: Required<BackoffOptions>
@@ -75,6 +71,7 @@ export class Gateway extends Emitter<GatewayEvents> {
   constructor(options: GatewayOptions) {
     super()
     if (typeof options.url === 'string') assertSecureUrl(options.url, options.allowInsecure)
+    encodeFrame(identifyFrame(options, options.presence)) // throws when it could never be sent
     this.#o = options
     this.presence = options.presence
     this.backoff = {
@@ -263,13 +260,7 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.resumeUrl = undefined
     this.seq = null
     this.debug('identifying')
-    const d: Record<string, unknown> = {
-      token: this.#o.token,
-      intents: intentBits(this.#o.intents),
-      properties: this.#o.properties ?? { os: process.platform, browser: `mnema-talk-sdk/${VERSION}`, device: 'mnema-talk-sdk' },
-    }
-    if (this.presence) d.presence = presenceFrame(this.presence)
-    this.outbox.send({ op: GatewayOp.Identify, d })
+    this.outbox.send(identifyFrame(this.#o, this.presence))
   }
 
   private sendResume(): void {
