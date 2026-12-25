@@ -40,7 +40,10 @@ export class Outbox {
     this.limiter = new WindowLimiter(PER_MINUTE, 60_000)
   }
 
-  /** Encodes a frame and sends it now, or queues it while the budget is spent. */
+  /**
+   * Encodes a frame and sends it now, or queues it while the budget is spent.
+   * Without a connection it is dropped: attach() starts with an empty queue.
+   */
   send(frame: { op: number; d: unknown }, priority = false): void {
     const text = encodeFrame(frame)
     if (priority) {
@@ -48,6 +51,7 @@ export class Outbox {
       this.write?.(text)
       return
     }
+    if (!this.write) return
     this.queue.push(text)
     this.flush()
   }

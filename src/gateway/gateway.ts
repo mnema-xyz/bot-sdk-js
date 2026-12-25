@@ -112,8 +112,7 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.helloDeadline.stop()
     this.heartbeat.stop()
     this.outbox.reset()
-    // The next connect() identifies: a resumed session gets no READY.
-    this.sessionId = undefined
+    this.forget()
     this.settle(new Error('the gateway was closed'))
     const ws = this.ws
     this.ws = undefined
@@ -128,6 +127,14 @@ export class Gateway extends Emitter<GatewayEvents> {
       })
       ws.close(code)
     })
+  }
+
+  /** Ends the session: the next connect() starts like the first one, and identifies (a resumed session gets no READY). */
+  private forget(): void {
+    this.sessionId = this.resumeUrl = this.droppedAt = undefined
+    this.seq = null
+    this.attempts = 0
+    this.identified = false
   }
 
   /** Sets the bot's status and activity (op 3); kept for the IDENTIFY of later connections. */
@@ -354,7 +361,7 @@ export class Gateway extends Emitter<GatewayEvents> {
 
   private fail(err: GatewayError): void {
     this.stopped = true
-    this.sessionId = undefined
+    this.forget()
     const awaited = this.pending !== undefined && !this.pending.settled
     if (this.listenerCount('error') > 0 || !awaited) this.report(err)
     this.settle(err)

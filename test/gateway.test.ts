@@ -263,6 +263,31 @@ describe('close', () => {
     assert.equal(kept, undefined)
   })
 
+  // Each failed connection doubles the wait: 20, 40, 80 ms with this backoff.
+  for (const [how, end] of [
+    ['close()', async (g: Gateway) => g.close()],
+    ['a fatal close', async (g: Gateway) => {
+      fake!.script.onIdentify = (s) => s.close(4004, 'refused')
+      await new Promise((r) => g.once('error', r))
+    }],
+  ] as const) {
+    test(`after ${how} the next connect() waits as briefly as the first one`, async () => {
+      fake = await startFakeGateway(undefined, { onIdentify: (s) => s.destroy() })
+      const g = gateway(fake.url, { reconnect: { minDelayMs: 20, maxDelayMs: 5000 }, random: () => 1 })
+      const waits: string[] = []
+      g.on('debug', (m) => m.startsWith('reconnecting in') && waits.push(m))
+      const failures = async (n: number) => {
+        void g.connect().catch(() => {})
+        while (waits.length < n) await new Promise((r) => g.once('debug', r))
+      }
+      await failures(3)
+      await end(g)
+      fake.script.onIdentify = (s) => s.destroy()
+      await failures(4)
+      assert.deepEqual(waits, [20, 40, 80, 20].map((ms) => `reconnecting in ${ms} ms`))
+    })
+  }
+
   test('close() while connecting rejects connect()', async () => {
     fake = await startFakeGateway(undefined, { onIdentify: () => {} })
     const g = gateway(fake.url)

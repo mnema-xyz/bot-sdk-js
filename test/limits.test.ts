@@ -49,6 +49,23 @@ describe('gateway frames', () => {
   })
 })
 
+describe('gateway frames without a connection', () => {
+  test('are not kept: a bot that is closed does not collect them', () => {
+    const sent: string[] = []
+    const o = new Outbox()
+    const send = () => o.send({ op: 3, d: null })
+    send()
+    assert.equal(o.pending, 0)
+    o.attach((t) => sent.push(t))
+    send()
+    o.reset()
+    send()
+    assert.equal(o.pending, 0)
+    assert.equal(sent.length, 1)
+    assert.throws(() => o.send({ op: 3, d: 'x'.repeat(5000) }), FrameTooLargeError)
+  })
+})
+
 describe('reconnect policy', () => {
   test('close codes map to what happens next', () => {
     assert.equal(closeAction(4004), 'fatal')
