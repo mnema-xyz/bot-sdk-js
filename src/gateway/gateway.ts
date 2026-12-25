@@ -7,9 +7,9 @@ import { assertSecureUrl, botToken, isRecord, timerMs } from '../util.ts'
 import { Deadline } from './deadline.ts'
 import type { GatewayEvents, Pending } from './events.ts'
 import { Heartbeat, heartbeatInterval } from './heartbeat.ts'
-import { identifyFrame } from './identify.ts'
+import { assertUsable, identifyFrame } from './identify.ts'
 import type { GatewayOptions } from './options.ts'
-import { encodeFrame, Outbox } from './outbox.ts'
+import { Outbox } from './outbox.ts'
 import {
   backoffDelay,
   closeAction,
@@ -22,7 +22,7 @@ import {
   type BackoffOptions,
 } from './policy.ts'
 import { presenceFrame } from './presence.ts'
-import { assertGatewayUrl, defaultWebSocketFactory, frameText, type WebSocketLike } from './socket.ts'
+import { assertGatewayUrl, defaultWebSocketFactory, frameText, upgradeHeaders, type WebSocketLike } from './socket.ts'
 
 export type { GatewayCloseInfo, GatewayEvents } from './events.ts'
 export type { GatewayOptions } from './options.ts'
@@ -49,11 +49,9 @@ export class Gateway extends Emitter<GatewayEvents> {
   private presence: PresenceData | undefined
   private pending: Pending | undefined
 
-  constructor(o: GatewayOptions) {
+  constructor(options: GatewayOptions) {
     super()
-    const options = { ...o, token: botToken(o.token ?? '') }
     if (typeof options.url === 'string') assertSecureUrl(options.url, options.allowInsecure)
-    encodeFrame(identifyFrame(options, options.presence)) // throws when it could never be sent
     this.#o = options
     this.presence = options.presence
     this.backoff = {
@@ -62,6 +60,10 @@ export class Gateway extends Emitter<GatewayEvents> {
       rateLimitedDelayMs: timerMs(options.reconnect?.rateLimitedDelayMs, 30_000),
     }
     this.heartbeat = new Heartbeat(() => this.sendHeartbeat(), () => this.onZombie(), options.random)
+  }
+
+  private get token(): string {
+    return botToken(this.#o.token)
   }
 
   /** The session id of READY, while there is one. */
@@ -81,7 +83,13 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.pending = { resolve, reject, promise, settled: false }
     this.stopped = false
     this.generation++
-    void this.open()
+    try {
+      // Not in the constructor: a client used for REST alone may have such options.
+      assertUsable(this.#o, this.token, this.presence)
+      void this.open()
+    } catch (err) {
+      this.fail(toError(err))
+    }
     return promise
   }
 
@@ -159,7 +167,7 @@ export class Gateway extends Emitter<GatewayEvents> {
       const url = this.canResume() && this.resumeUrl ? sanitizeResumeUrl(this.resumeUrl, base) : base
       if (this.stopped || generation !== this.generation) return
       this.debug(`connecting to ${url}`)
-      ws = (this.#o.webSocketFactory ?? defaultWebSocketFactory)(url, { Authorization: `Bot ${this.#o.token}` })
+      ws = (this.#o.webSocketFactory ?? defaultWebSocketFactory)(url, upgradeHeaders(this.token))
     } catch (err) {
       if (this.stopped || generation !== this.generation) return
       if (refused && this.awaited) return this.fail(toError(err))
@@ -255,12 +263,12 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.resumeUrl = undefined
     this.seq = null
     this.debug('identifying')
-    this.outbox.send(identifyFrame(this.#o, this.presence))
+    this.outbox.send(identifyFrame(this.#o, this.token, this.presence))
   }
 
   private sendResume(): void {
     this.debug(`resuming session ${this.sessionId} at seq ${this.seq}`)
-    this.outbox.send({ op: GatewayOp.Resume, d: { token: this.#o.token, session_id: this.sessionId, seq: this.seq } })
+    this.outbox.send({ op: GatewayOp.Resume, d: { token: this.token, session_id: this.sessionId, seq: this.seq } })
   }
 
   private sendHeartbeat(): void {

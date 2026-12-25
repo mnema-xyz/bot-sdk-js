@@ -2,6 +2,7 @@
 // gateway closes with 4002 on a bad status, activity type or text.
 import { ValidationError } from '../builders/validate.ts'
 import type { PresenceData } from '../types/gateway.ts'
+import { asJson, described } from '../util.ts'
 
 // The server takes offline as invisible.
 const STATUSES = new Set(['online', 'idle', 'dnd', 'invisible', 'offline'])
@@ -19,10 +20,13 @@ export interface PresenceFrame {
 // later connection, and the bot would never come back.
 const MAX_TEXT = 256
 
-function activityText(what: string, text: unknown): string | undefined {
+function activityText(what: string, given: unknown): string | undefined {
+  const text = typeof given === 'bigint' ? String(given) : asJson(given)
   if (text === undefined || text === null) return undefined
-  if (typeof text !== 'string') throw new ValidationError(`activity ${what} must be a string`)
-  return text.length > MAX_TEXT ? [...text].slice(0, MAX_TEXT).join('') : text
+  if (typeof text === 'object') throw new ValidationError(`activity ${what} must be a text, got ${described(given)}`)
+  const t = String(text) // a number, too: the server could not decode it
+  // The server joins white space before it cuts.
+  return t.length > MAX_TEXT ? [...t.replace(/\s+/g, ' ')].slice(0, MAX_TEXT).join('') : t
 }
 
 export function presenceFrame(p: PresenceData): PresenceFrame {

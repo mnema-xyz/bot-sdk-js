@@ -1,7 +1,7 @@
 // The request path of the REST client: buckets, retries after 429, timeouts
 // and the mapping of error answers to RestError.
 import { API_BASE_PATH } from '../constants.ts'
-import { assertSecureUrl, botToken, MAX_TIMER_MS, sleep, timerMs, trimSlash, type Logger } from '../util.ts'
+import { assertSecureUrl, botToken, described, MAX_TIMER_MS, sleep, timerMs, trimSlash, type Logger } from '../util.ts'
 import { VERSION } from '../version.ts'
 import { MaxBytesExceededError, NotFoundError, requestFailure, RestError } from './error.ts'
 import { readBody } from './body.ts'
@@ -81,6 +81,19 @@ export interface DownloadedAttachment {
   stream: ReadableStream<Uint8Array>
 }
 
+/**
+ * maxBytes as a number. Plain JavaScript may pass the text of an environment
+ * variable, or a bigint. NaN is refused: it compares as "not larger", which
+ * would be no limit at all.
+ */
+function byteLimit(given: unknown): number | undefined {
+  if (given === undefined) return undefined
+  const numeric = typeof given === 'bigint' || (typeof given === 'string' && given.trim() !== '')
+  const bytes = numeric ? Number(given) : given
+  if (typeof bytes === 'number' && bytes >= 0) return bytes
+  throw new TypeError(`maxBytes must be a number of at least 0, or the text of one (leave it out for no limit), got ${described(given)}`)
+}
+
 const RETRYABLE_GET = new Set([502, 503, 504])
 
 // A file needs time to be sent: with timeoutMs alone a slow uplink could never
@@ -110,11 +123,10 @@ export class RestCore {
 
   constructor(o: RestOptions) {
     if (!o.baseUrl) throw new TypeError('baseUrl is required')
-    const token = botToken(o.token ?? '')
-    if (!token) throw new TypeError('token is required')
+    if (!o.token) throw new TypeError('token is required')
     assertSecureUrl(o.baseUrl, o.allowInsecure)
     this.baseUrl = trimSlash(o.baseUrl)
-    this.#token = token
+    this.#token = botToken(o.token)
     this.timeoutMs = timerMs(o.timeoutMs, 15_000)
     this.maxRetries = o.maxRetries ?? 3
     this.local = o.localRateLimits ?? true
@@ -145,11 +157,7 @@ export class RestCore {
 
   /** Streams a GET request, returning the raw response body as a ReadableStream without following redirects. */
   async download(path: string, opts: DownloadOptions = {}): Promise<DownloadedAttachment> {
-    // NaN (Number() of an unset variable, for example) compares as "not larger": no limit at all.
-    const { maxBytes } = opts
-    if (maxBytes !== undefined && !(typeof maxBytes === 'number' && maxBytes >= 0)) {
-      throw new TypeError(`maxBytes must be a number of at least 0 (leave it out for no limit), got ${String(maxBytes)} (${typeof maxBytes})`)
-    }
+    const maxBytes = byteLimit(opts.maxBytes)
     const method = 'GET'
     const key = bucketKey(method, path)
     const bucket = this.bucket(key)
@@ -252,7 +260,7 @@ export class RestCore {
     try {
       return await this.fetchImpl(this.url(path, query), init)
     } catch (err) {
-      throw requestFailure(err, method, path, init.signal)
+      throw requestFailure(err, method, path, this.#token, init.signal)
     }
   }
 
@@ -260,7 +268,7 @@ export class RestCore {
     try {
       return await readBody(res)
     } catch (err) {
-      throw requestFailure(err, method, path, signal)
+      throw requestFailure(err, method, path, this.#token, signal)
     }
   }
 

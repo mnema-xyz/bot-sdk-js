@@ -54,6 +54,20 @@ describe('add link', () => {
     })
   }
 
+  test('a command may be an instance of a class with toJSON', () => {
+    class Ban {
+      name = 'ban'
+      description = 'Bans a member'
+      default_member_permissions = Permissions.BanMembers
+      toJSON() {
+        return { name: this.name, description: 'as JSON', default_member_permissions: this.default_member_permissions }
+      }
+    }
+    assert.deepEqual(decodeManifest(encodeManifest({ ...manifest, commands: [new Ban()] })).commands, [
+      { name: 'ban', description: 'as JSON', default_member_permissions: '524288' },
+    ])
+  })
+
   test('the example manifest is valid', () => {
     const example = JSON.parse(readFileSync(new URL('../examples/manifest.json', import.meta.url), 'utf8')) as Manifest
     assert.doesNotThrow(() => encodeManifest(example))

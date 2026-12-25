@@ -7,12 +7,12 @@ All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 
 Bots that could not come online:
 
-- `connect()` no longer waits forever when the options can never lead to a connection. Intents that are missing or no whole number, a presence the server would refuse, `properties` or an IDENTIFY that cannot be sent now throw in the constructor of `Client` and `Gateway`. A gateway address the SDK refuses (plain text to another host, no `ws://` or `wss://` URL) rejects `connect()` and stops the bot; one that was online before keeps trying.
+- `connect()` no longer waits forever when the options can never lead to a connection. Intents that are missing or no whole number, a presence the server would refuse, `properties` or an IDENTIFY that cannot be sent now make `connect()` reject; a client that is only used for REST calls does not need them. A gateway address the SDK refuses (plain text to another host, no `ws://` or `wss://` URL) rejects `connect()` and stops the bot; one that was online before keeps trying.
 - A heartbeat the server asks for (op 1) no longer ends a healthy connection with `4900` when a regular heartbeat is due at the same moment.
 - A `resume_gateway_url` that gives no HELLO is tried once. Before, the bot dialled it again for up to 110 seconds.
 - After `close()`, and after a fatal close code, the next `connect()` starts with the shortest wait again. Before, it went on with the wait the last outage had reached (up to a minute). `setPresence()` and `send()` on a closed bot no longer collect frames in memory.
-- A token with white space around it (the line break of a token file) works for the gateway too. One with a line break or another impossible character inside is refused at once; before, the error of the first request quoted the token.
-- An activity text of several thousand characters could be set, but kept the bot offline after its next new session. It is now cut to 256 characters (the server shows 64).
+- A token with white space around it (the line break of a token file) works for the gateway too. The error for a token no header can carry (a line break inside) no longer quotes the token.
+- An activity text of several thousand characters could be set, but kept the bot offline after its next new session. It is now cut to 256 characters (the server shows 64). A number as the text is sent as text; before, the server closed the connection each time.
 - The presence status `offline` is accepted and means `invisible`, as in Mnema Talk and the Go SDK.
 
 Add link and components:
@@ -24,7 +24,7 @@ REST:
 
 - Added `lifetime_seconds` to `uploadFile`, as `createMessage` has it.
 - `downloadAttachment` tries a `502`, `503` or `504` again like every other `GET`, so such an error now arrives after the retries (3.5 s with the defaults).
-- Behaviour change: `downloadAttachment` throws a `TypeError` before any request when `maxBytes` is not a number of at least 0. Before, `NaN` (for example `Number()` of an unset variable) meant no limit at all.
+- Behaviour change: `downloadAttachment` throws a `TypeError` before any request when `maxBytes` is not a number of at least 0; a number as text and a bigint still count as that number. Before, `NaN` (for example `Number()` of an unset variable) meant no limit at all.
 - An abort throws the reason given to `abort(reason)` also while the request is under way; before, a reason of your own came back inside a `RequestFailedError`.
 - An answer that breaks off throws a `RequestFailedError` instead of Node's `TypeError: terminated`.
 - A `Retry-After` header with a date is understood, and the header counts when the body says `retry_after: 0`.

@@ -189,22 +189,28 @@ describe('downloadAttachment in a short outage', () => {
     assert.equal(server.requests.length, 3)
   })
 
-  test('signal ends the wait for the next try', async () => {
-    const rest = await client((_req, res) => res.writeHead(503).end('busy'))
+  // The clock stands still: only the signal can end the wait.
+  test('signal ends the wait for the next try', { timeout: 3000 }, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
     const abort = new AbortController()
     const reason = new Error('no longer needed')
-    const download = rest.downloadAttachment('m1', { signal: abort.signal })
-    setTimeout(() => abort.abort(reason), 100)
-    await assert.rejects(download, (e) => e === reason)
-    assert.equal(server!.requests.length, 1)
+    let asked = 0
+    const fetch = async () => {
+      asked++
+      setImmediate(() => abort.abort(reason))
+      return new Response('busy', { status: 503 })
+    }
+    const rest = new RestClient({ baseUrl: 'https://talk.example.org', token: 'mnb_t', fetch })
+    await assert.rejects(rest.downloadAttachment('m1', { signal: abort.signal }), (e) => e === reason)
+    assert.equal(asked, 1)
   })
 })
 
 describe('maxBytes', () => {
   const file: Handler = (_req, res) => void res.writeHead(200).end('12345')
 
-  for (const value of [Number.NaN, -1, -Infinity, '10', 'ten', null, 10n]) {
-    test(`${String(value)} (${typeof value}) is refused before any request`, async () => {
+  for (const value of [Number.NaN, -1, -Infinity, -1n, '-1', 'ten', '5MB', '', ' ', null, true, {}]) {
+    test(`${JSON.stringify(String(value))} (${typeof value}) is refused before any request`, async () => {
       const rest = await client(file)
       const download = rest.downloadAttachment('m1', { maxBytes: value as number })
       await assert.rejects(download, { name: 'TypeError', message: /^maxBytes must be a number of at least 0/ })
@@ -212,10 +218,18 @@ describe('maxBytes', () => {
     })
   }
 
-  for (const value of [undefined, Infinity, 5]) {
-    test(`${value} takes a file of 5 bytes`, async () => {
+  for (const value of [undefined, Infinity, 5, '5', ' 1e3 ', 5n] as (number | undefined)[]) {
+    test(`${value} (${typeof value}) takes a file of 5 bytes`, async () => {
       const rest = await client(file)
       assert.equal((await readAll((await rest.downloadAttachment('m1', { maxBytes: value })).stream)).toString(), '12345')
+    })
+  }
+
+  for (const value of ['4', 4n]) {
+    test(`${value} (${typeof value}) limits as the number does`, async () => {
+      const rest = await client(file)
+      const refused = async () => readAll((await rest.downloadAttachment('m1', { maxBytes: value as unknown as number })).stream)
+      await assert.rejects(refused, (e: unknown) => e instanceof MaxBytesExceededError && e.maxBytes === 4)
     })
   }
 

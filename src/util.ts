@@ -57,15 +57,23 @@ export function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /**
- * The bot token without white space around it (a token file ends with a line
- * break). REST calls worked with it, since headers are trimmed, but IDENTIFY
- * was refused. A character no header can carry is refused here: fetch would
- * quote the whole header, the token included, in its error.
+ * The bot token as text, without white space around it (a token file ends with
+ * a line break, and may be read as a Buffer). REST calls worked with it, since
+ * headers are trimmed, but IDENTIFY was refused.
  */
 export function botToken(token: string): string {
-  const t = token.trim()
-  if (/[^\x21-\x7e]/.test(t)) throw new TypeError('the token has a space, a line break or another character that no bot token has')
-  return t
+  return token === undefined || token === null ? token : String(token).trim()
+}
+
+/** What the server gets for v: its JSON, read again (undefined when JSON leaves it out). */
+export function asJson(v: unknown): unknown {
+  return (JSON.parse(JSON.stringify({ v })) as { v?: unknown }).v
+}
+
+/** A refused value for an error message: a number as it is, else only the type, since a secret may be in the wrong place. */
+export function described(v: unknown): string {
+  if (typeof v === 'number') return String(v)
+  return v === null ? 'null' : typeof v
 }
 
 /** True for localhost, 127.x and ::1: the hosts where a plain-text connection stays on the machine. */

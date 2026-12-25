@@ -126,6 +126,14 @@ describe('request shapes: commands, uploads and components', () => {
     assert.match(text, /name="lifetime_seconds"\r\n\r\n3600\r\n[^]*name="file"/, 'before the file, which the server reads last')
   })
 
+  for (const none of [undefined, null, 0]) {
+    test(`uploadFile sends no lifetime_seconds for ${none}`, async () => {
+      const rest = await client(ok)
+      await rest.uploadFile('c', { file: Buffer.from('hello'), name: 'note.txt', lifetime_seconds: none as number })
+      assert.doesNotMatch(server!.requests[0]!.body.toString(), /lifetime_seconds/)
+    })
+  }
+
   test('checks components before sending anything', async () => {
     const rest = await client(ok)
     const row = actionRow(button({ customId: 'a', label: 'A' }))

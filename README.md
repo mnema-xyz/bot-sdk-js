@@ -115,9 +115,10 @@ new Client({ baseUrl, token, intents, presence?, logger?, rest?, gateway? })
   from `baseUrl`.
 - `gateway`: `url` (a fixed address), `reconnect`, `resumeWindowMs`, `helloTimeoutMs` (30 s), `webSocketFactory`, `properties` (IDENTIFY's).
 
-Options that no connection could be made with (intents that are no whole
-number, an unknown status or activity type, a token with a line break inside)
-throw in the constructor.
+Options that no connection could be made with (intents that are missing or no
+whole number, an unknown status or activity type, a token with a line break
+inside) make `connect()` reject. A client that only uses `client.rest` or
+`client.commands` never needs them.
 
 Times are in milliseconds. A time that no timer can use (0, a negative number,
 NaN, more than 2147483647) means the default, for example
@@ -212,7 +213,7 @@ const { contentType, size, filename, stream } = await client.rest.downloadAttach
 `downloadAttachment` streams a message attachment by its id without following redirects:
 - Needs Mnema Talk 3.3.0 or newer (bots can download attachments from that release on).
 - Returns `{ contentType, size, filename, stream }`, where `stream` is a `ReadableStream<Uint8Array>`.
-- `maxBytes`: aborts and throws `MaxBytesExceededError` if the server's `Content-Length` header or the bytes read while streaming exceed the limit. Left out or `Infinity` means no limit, 0 takes only an empty file; anything that is not a number of at least 0 (`NaN`, a negative number, text) throws a `TypeError` before any request.
+- `maxBytes`: aborts and throws `MaxBytesExceededError` if the server's `Content-Length` header or the bytes read while streaming exceed the limit. Left out or `Infinity` means no limit, 0 takes only an empty file. A number as text (of an environment variable) or a bigint is taken as that number; anything else that is not a number of at least 0 (`NaN`, a negative number, an empty text) throws a `TypeError` before any request.
 - `timeoutMs`: how long to wait for the response headers, and then the longest the body may stay silent, in milliseconds (defaults to `rest.timeoutMs`, 15 s). A body that keeps arriving can take as long as it needs; one that stalls ends with a `TimeoutError`. Pass `signal` or `maxBytes` to bound the whole download. The Go SDK differs: its `DownloadOptions.Timeout` ends the whole request, body included, and is off by default.
 - `signal`: optional `AbortSignal` to cancel the download.
 - Throws `NotFoundError` (status 404) when the attachment does not exist, the message was deleted/expired, or the bot lacks permission to view the channel/DM.

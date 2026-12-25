@@ -109,13 +109,15 @@ export class RequestFailedError extends Error {
  * What a request throws that got no answer, or only a part of it: an abort
  * (with the reason the caller gave), a timeout and an answer that is too large
  * as they are, anything else as a RequestFailedError whose message leaves an
- * interaction or webhook token out (a custom fetch may quote the URL).
+ * interaction or webhook token out (a custom fetch may quote the URL), and the
+ * bot token (fetch quotes a header it cannot send).
  */
-export function requestFailure(err: unknown, method: string, path: string, signal?: AbortSignal | null): unknown {
+export function requestFailure(err: unknown, method: string, path: string, botToken: string, signal?: AbortSignal | null): unknown {
   if (signal?.aborted && err === signal.reason) return err
   if (err instanceof ResponseTooLargeError) return err
   if (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')) return err
   const shown = redactPath(path)
-  const message = redactText(err instanceof Error ? err.message : String(err), path)
-  return new RequestFailedError({ method, path: shown, message, cause: shown === path ? err : undefined })
+  const said = err instanceof Error ? err.message : String(err)
+  const message = redactText(said, path).replaceAll(`Bot ${botToken}`, 'Bot :token')
+  return new RequestFailedError({ method, path: shown, message, cause: shown === path && message === said ? err : undefined })
 }

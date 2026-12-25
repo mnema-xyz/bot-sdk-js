@@ -46,15 +46,46 @@ describe('a token with characters around or in it', () => {
     }
   })
 
-  for (const token of ['mnb_sec\nret', 'mnb_sec ret', 'mnb_sec\u2013ret', 'mnb_sec\u0000ret']) {
-    test(`${JSON.stringify(token)} is refused without being quoted`, () => {
-      const quiet = (e: Error) => e instanceof TypeError && !/mnb_|sec|ret/.test(e.message)
-      assert.throws(() => new RestClient({ baseUrl: 'https://talk.example.org', token }), quiet)
-      assert.throws(() => new Gateway({ url: 'wss://talk.example.org/g', token, intents: 0 }), quiet)
+  const base = { baseUrl: 'https://talk.example.org', url: 'ws://127.0.0.1:9/g', intents: 0 }
+
+  // Node's own error quotes the header it cannot send.
+  for (const token of ['mnb_sec\nret', 'mnb_sec\u0000ret', 'mnb_sec\u2013ret']) {
+    test(`${JSON.stringify(token)} cannot be sent, and is not quoted`, { timeout: 3000 }, async () => {
+      const seen: unknown[] = []
+      const logger = { debug: (m: string) => seen.push(m), warn: (m: string) => seen.push(m), error: (m: string) => seen.push(m) }
+      await new RestClient({ ...base, token, logger }).getMe().then(() => assert.fail('it was sent'), (e: unknown) => seen.push(e))
+      const gw = new Gateway({ ...base, token, logger })
+      gw.on('error', (e) => seen.push(e))
+      await gw.connect().then(() => assert.fail('it was sent'), (e: unknown) => seen.push(e))
+      assert.ok(seen.length >= 3)
+      assert.doesNotMatch(inspect(seen, { depth: 10, showHidden: true }), /mnb_/)
     })
   }
 
-  test('white space alone is no token', () => {
-    assert.throws(() => new RestClient({ baseUrl: 'https://talk.example.org', token: ' \n' }), /token is required/)
+  test('a fetch of your own that quotes the header does not bring it into the error', async () => {
+    const fetch = async (_url: unknown, init?: RequestInit) => {
+      throw new Error(`cannot send ${(init!.headers as Record<string, string>).Authorization}`)
+    }
+    const err: unknown = await new RestClient({ ...base, token: TOKEN, fetch }).getMe().catch((e: unknown) => e)
+    assert.match((err as Error).message, /cannot send Bot :token$/)
+    assert.ok(!dump(err).includes(TOKEN))
   })
+
+  // Which tokens exist is the server's to say; a test server may know others.
+  for (const [what, token, sent] of [
+    ['with a space', 'my token', 'my token'], ['with an accent', 'mné', 'mn\u00e9'], ['read as a Buffer', Buffer.from('mnb_t\n'), 'mnb_t'],
+  ] as const) {
+    test(`a token ${what} is sent, by REST and by the gateway`, async () => {
+      const fake = await startFakeGateway((req, res) => void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(req.headers.authorization)))
+      const gw = new Gateway({ ...base, url: fake.url, token: token as string })
+      try {
+        assert.equal(await new RestClient({ baseUrl: fake.httpUrl, token: token as string }).getMe(), `Bot ${sent}`)
+        await gw.connect()
+        assert.equal((await fake.server.sockets[0]!.waitForOp(2)).d.token, sent)
+      } finally {
+        await gw.close()
+        await fake.close()
+      }
+    })
+  }
 })

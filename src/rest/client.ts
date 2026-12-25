@@ -1,5 +1,5 @@
 // The routes of the bot REST API (/api/bot/v1), typed.
-import { validateCommand, validateCommands, wireCommand } from '../builders/commands.ts'
+import { permissionBits, validateCommand, validateCommands } from '../builders/commands.ts'
 import { validateMessageComponents } from '../builders/validate.ts'
 import type { Command, CommandInput, InteractionCallback, InteractionEditData, InteractionResponseData } from '../types/commands.ts'
 import type {
@@ -109,7 +109,7 @@ export class RestClient {
     if (data.allowed_mentions !== undefined) form.append('allowed_mentions', JSON.stringify(data.allowed_mentions))
     if (data.parent_id !== undefined) form.append('parent_id', data.parent_id)
     if (data.reply_to_id !== undefined) form.append('reply_to_id', data.reply_to_id)
-    if (data.lifetime_seconds !== undefined) form.append('lifetime_seconds', String(data.lifetime_seconds))
+    if (data.lifetime_seconds) form.append('lifetime_seconds', String(data.lifetime_seconds))
     form.append('file', blob, data.name)
     return this.core.request('POST', `/channels/${seg(channelId)}/upload`, { ...options, form })
   }
@@ -181,5 +181,6 @@ function interactionPath(id: string, token: string): string {
 }
 
 function withOptions(c: CommandInput): CommandInput {
-  return { ...wireCommand(c), options: c.options ?? [] }
+  const bits = permissionBits(c.default_member_permissions)
+  return { ...c, options: c.options ?? [], ...(typeof bits === 'string' && { default_member_permissions: bits }) }
 }
