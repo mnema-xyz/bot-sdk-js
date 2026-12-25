@@ -1,3 +1,6 @@
+// The errors of the REST client.
+import { redactPath, redactText } from './limits.ts'
+
 /**
  * An error answer of the REST API, in the shape `{message, code}`:
  * `message` is the server's message, `status`, `method` and `path` say where
@@ -83,7 +86,8 @@ export class ResponseTooLargeError extends Error {
 }
 
 /**
- * Thrown when a request got no answer (the connection failed, for example).
+ * Thrown when a request got no answer, or only a part of it (the connection
+ * failed, for example); the server may have carried it out all the same.
  * The message names the method and the route with an interaction or webhook
  * token replaced by `:token`, and the underlying error's message with the
  * token replaced likewise; `cause` is set only for a route without a token.
@@ -99,4 +103,19 @@ export class RequestFailedError extends Error {
     this.method = init.method
     this.path = init.path
   }
+}
+
+/**
+ * What a request throws that got no answer, or only a part of it: an abort
+ * (with the reason the caller gave), a timeout and an answer that is too large
+ * as they are, anything else as a RequestFailedError whose message leaves an
+ * interaction or webhook token out (a custom fetch may quote the URL).
+ */
+export function requestFailure(err: unknown, method: string, path: string, signal?: AbortSignal | null): unknown {
+  if (signal?.aborted && err === signal.reason) return err
+  if (err instanceof ResponseTooLargeError) return err
+  if (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')) return err
+  const shown = redactPath(path)
+  const message = redactText(err instanceof Error ? err.message : String(err), path)
+  return new RequestFailedError({ method, path: shown, message, cause: shown === path ? err : undefined })
 }

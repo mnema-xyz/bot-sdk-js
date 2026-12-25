@@ -3,9 +3,9 @@
 import { API_BASE_PATH } from '../constants.ts'
 import { assertSecureUrl, MAX_TIMER_MS, sleep, timerMs, trimSlash, type Logger } from '../util.ts'
 import { VERSION } from '../version.ts'
-import { MaxBytesExceededError, NotFoundError, RequestFailedError, RestError } from './error.ts'
+import { MaxBytesExceededError, NotFoundError, requestFailure, RestError } from './error.ts'
 import { readBody } from './body.ts'
-import { Bucket, WindowLimiter, bucketKey, isMessagePost, redactPath, redactText } from './limits.ts'
+import { Bucket, WindowLimiter, bucketKey, isMessagePost, redactPath } from './limits.ts'
 
 export interface RestOptions {
   /** The server, for example https://talk.example.org (a trailing slash is fine). */
@@ -131,12 +131,13 @@ export class RestCore {
       await this.acquire(bucket, opts.signal)
       const res = await this.send(method, path, opts)
       if (res.status === 429) {
-        const wait = await this.noteRateLimit(res, bucket, { method, path: shown, key, attempt, maxRetries: this.maxRetries })
+        const body = await this.read(res, method, path, opts.signal)
+        const wait = this.noteRateLimit(res, body, bucket, { method, path: shown, key, attempt, maxRetries: this.maxRetries })
         if (wait.willRetry) continue
-        throw new RestError({ status: 429, method, path: shown, body: wait.body, retryAfter: wait.retryAfter, global: wait.global })
+        throw new RestError({ status: 429, method, path: shown, body, retryAfter: wait.retryAfter, global: wait.global })
       }
       if (method === 'GET' && (await this.waitOutOutage(res, attempt, opts.signal))) continue
-      return (await this.parse(res, method, shown)) as T
+      return this.parse(res, await this.read(res, method, path, opts.signal), method, shown) as T
     }
   }
 
@@ -164,15 +165,14 @@ export class RestCore {
       try {
         res = await this.fetch(method, path, { method, headers, signal, redirect: 'manual' })
         if (res.status === 429) {
-          const wait = await this.noteRateLimit(res, bucket, { method, path: shown, key, attempt, maxRetries: this.maxRetries })
+          const body = await this.read(res, method, path, opts.signal)
+          const wait = this.noteRateLimit(res, body, bucket, { method, path: shown, key, attempt, maxRetries: this.maxRetries })
           if (wait.willRetry) continue
-          throw new RestError({ status: 429, method, path: shown, body: wait.body, retryAfter: wait.retryAfter, global: wait.global })
+          throw new RestError({ status: 429, method, path: shown, body, retryAfter: wait.retryAfter, global: wait.global })
         }
         if (await this.waitOutOutage(res, attempt, opts.signal)) continue
         if (!res.ok) {
-          const body = await readBody(res)
-          if (res.status === 404) throw new NotFoundError({ status: 404, method, path: shown, body })
-          throw new RestError({ status: res.status, method, path: shown, body })
+          this.parse(res, await this.read(res, method, path, opts.signal), method, shown)
         }
       } finally {
         // Headers (and an error body) are bounded; a good body streams on.
@@ -241,20 +241,19 @@ export class RestCore {
     return this.fetch(method, path, { method, headers, body, signal, redirect: 'manual' }, opts.query)
   }
 
-  /**
-   * fetch, with a failure that is not an abort or timeout rethrown as a
-   * RequestFailedError whose message leaves an interaction or webhook token
-   * out (a custom fetch may quote the URL in its message).
-   */
   private async fetch(method: string, path: string, init: RequestInit, query?: RequestOptions['query']): Promise<Response> {
     try {
       return await this.fetchImpl(this.url(path, query), init)
     } catch (err) {
-      if (init.signal?.aborted && err === init.signal.reason) throw err // the reason the caller gave
-      if (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')) throw err
-      const shown = redactPath(path)
-      const message = redactText(err instanceof Error ? err.message : String(err), path)
-      throw new RequestFailedError({ method, path: shown, message, cause: shown === path ? err : undefined })
+      throw requestFailure(err, method, path, init.signal)
+    }
+  }
+
+  private async read(res: Response, method: string, path: string, signal?: AbortSignal): Promise<unknown> {
+    try {
+      return await readBody(res)
+    } catch (err) {
+      throw requestFailure(err, method, path, signal)
     }
   }
 
@@ -266,12 +265,12 @@ export class RestCore {
     return u.toString()
   }
 
-  private async noteRateLimit(
+  private noteRateLimit(
     res: Response,
+    body: unknown,
     bucket: Bucket,
     ctx: { method: string; path: string; key: string; attempt: number; maxRetries: number },
-  ): Promise<{ retryAfter: number; global: boolean; body: unknown; willRetry: boolean }> {
-    const body = await readBody(res)
+  ): { retryAfter: number; global: boolean; willRetry: boolean } {
     const b = (body ?? {}) as { retry_after?: unknown; global?: unknown }
     const retryAfter = retryAfterSeconds(b.retry_after, res.headers.get('retry-after'))
     const global = b.global === true || res.headers.get('x-ratelimit-global') === 'true'
@@ -296,12 +295,11 @@ export class RestCore {
     }
     this.logger?.warn?.(`rate limited on ${ctx.method} ${ctx.path}: retry after ${retryAfter}s${global ? ' (global)' : ''}`)
     this.onRateLimit?.(info)
-    return { retryAfter, global, body, willRetry }
+    return { retryAfter, global, willRetry }
   }
 
   /** The body of res, or the RestError of an error answer; path is already redacted. */
-  private async parse(res: Response, method: string, path: string): Promise<unknown> {
-    const body = await readBody(res)
+  private parse(res: Response, body: unknown, method: string, path: string): unknown {
     if (!res.ok) {
       if (res.status === 404) throw new NotFoundError({ status: 404, method, path, body })
       throw new RestError({ status: res.status, method, path, body })
