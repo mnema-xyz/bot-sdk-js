@@ -1,7 +1,7 @@
 // The request path of the REST client: buckets, retries after 429, timeouts
 // and the mapping of error answers to RestError.
 import { API_BASE_PATH } from '../constants.ts'
-import { assertSecureUrl, MAX_TIMER_MS, sleep, timerMs, trimSlash, type Logger } from '../util.ts'
+import { assertSecureUrl, botToken, MAX_TIMER_MS, sleep, timerMs, trimSlash, type Logger } from '../util.ts'
 import { VERSION } from '../version.ts'
 import { MaxBytesExceededError, NotFoundError, requestFailure, RestError } from './error.ts'
 import { readBody } from './body.ts'
@@ -109,10 +109,11 @@ export class RestCore {
 
   constructor(o: RestOptions) {
     if (!o.baseUrl) throw new TypeError('baseUrl is required')
-    if (!o.token) throw new TypeError('token is required')
+    const token = botToken(o.token ?? '')
+    if (!token) throw new TypeError('token is required')
     assertSecureUrl(o.baseUrl, o.allowInsecure)
     this.baseUrl = trimSlash(o.baseUrl)
-    this.#token = o.token
+    this.#token = token
     this.timeoutMs = timerMs(o.timeoutMs, 15_000)
     this.maxRetries = o.maxRetries ?? 3
     this.local = o.localRateLimits ?? true

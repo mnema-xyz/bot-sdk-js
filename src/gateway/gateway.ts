@@ -3,7 +3,7 @@
 import { GatewayOp } from '../constants.ts'
 import { Emitter, toError } from '../emitter.ts'
 import type { GatewayFrame, PresenceData, Ready } from '../types/gateway.ts'
-import { assertSecureUrl, isRecord, timerMs } from '../util.ts'
+import { assertSecureUrl, botToken, isRecord, timerMs } from '../util.ts'
 import { Deadline } from './deadline.ts'
 import type { GatewayEvents, Pending } from './events.ts'
 import { Heartbeat, heartbeatInterval } from './heartbeat.ts'
@@ -49,8 +49,9 @@ export class Gateway extends Emitter<GatewayEvents> {
   private presence: PresenceData | undefined
   private pending: Pending | undefined
 
-  constructor(options: GatewayOptions) {
+  constructor(o: GatewayOptions) {
     super()
+    const options = { ...o, token: botToken(o.token ?? '') }
     if (typeof options.url === 'string') assertSecureUrl(options.url, options.allowInsecure)
     encodeFrame(identifyFrame(options, options.presence)) // throws when it could never be sent
     this.#o = options

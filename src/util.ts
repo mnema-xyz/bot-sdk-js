@@ -56,6 +56,18 @@ export function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+/**
+ * The bot token without white space around it (a token file ends with a line
+ * break). REST calls worked with it, since headers are trimmed, but IDENTIFY
+ * was refused. A character no header can carry is refused here: fetch would
+ * quote the whole header, the token included, in its error.
+ */
+export function botToken(token: string): string {
+  const t = token.trim()
+  if (/[^\x21-\x7e]/.test(t)) throw new TypeError('the token has a space, a line break or another character that no bot token has')
+  return t
+}
+
 /** True for localhost, 127.x and ::1: the hosts where a plain-text connection stays on the machine. */
 export function isLoopbackHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, '')
