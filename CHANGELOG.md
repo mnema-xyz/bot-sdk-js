@@ -3,6 +3,31 @@
 All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 [semver](https://semver.org).
 
+## Unreleased
+
+Bots that could not come online:
+
+- `connect()` no longer waits forever when the options can never lead to a connection. Intents that are missing or no whole number, a presence the server would refuse, `properties` or an IDENTIFY that cannot be sent now throw in the constructor of `Client` and `Gateway`. A gateway address the SDK refuses (plain text to another host, no `ws://` or `wss://` URL) rejects `connect()` and stops the bot; one that was online before keeps trying.
+- A heartbeat the server asks for (op 1) no longer ends a healthy connection with `4900` when a regular heartbeat is due at the same moment.
+- A `resume_gateway_url` that gives no HELLO is tried once. Before, the bot dialled it again for up to 110 seconds.
+- After `close()`, and after a fatal close code, the next `connect()` starts with the shortest wait again. Before, it went on with the wait the last outage had reached (up to a minute). `setPresence()` and `send()` on a closed bot no longer collect frames in memory.
+- A token with white space around it (the line break of a token file) works for the gateway too. One with a line break or another impossible character inside is refused at once; before, the error of the first request quoted the token.
+- An activity text of several thousand characters could be set, but kept the bot offline after its next new session. It is now cut to 256 characters (the server shows 64).
+
+Add link and components:
+
+- `encodeManifest` and `addBotLink` accept `default_member_permissions` as a `Permissions` constant or a number. Before, the first threw a `TypeError` and the second made a manifest the server refuses.
+- Behaviour change: the builders and the checks before sending refuse four more components the server answers with `400`: a button with an empty label and no emoji, a string select with `max_values` above the number of its options or more default options than `max_values`, a text input without a `style`, and one whose `value` is longer than its `max_length`.
+
+REST:
+
+- Added `lifetime_seconds` to `uploadFile`, as `createMessage` has it.
+- `downloadAttachment` tries a `502`, `503` or `504` again like every other `GET`, so such an error now arrives after the retries (3.5 s with the defaults).
+- An abort throws the reason given to `abort(reason)` also while the request is under way; before, a reason of your own came back inside a `RequestFailedError`.
+- An answer that breaks off throws a `RequestFailedError` instead of Node's `TypeError: terminated`.
+- A `Retry-After` header with a date is understood, and the header counts when the body says `retry_after: 0`.
+- Types: `width` and `height` of an attachment, `auto_delete_hours`, `auto_delete_scope` and `auto_delete_follows_default` of a channel, `attachments_removed` of a quoted message, `talk_id` and `call` of an embed; `tags` of a message is a list of the new `ForumTag`.
+
 ## 3.7.0 (2026-12-23)
 
 Tested with Mnema Talk 3.3.32 and newer.

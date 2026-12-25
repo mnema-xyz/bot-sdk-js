@@ -1,6 +1,6 @@
 // connect() has to end: with READY, or with an error that says what is wrong.
-// Before 3.8.0 options that no connection could ever be made with left it
-// pending while the bot connected again and again.
+// Options that no connection could ever be made with used to leave it pending
+// while the bot connected again and again.
 import assert from 'node:assert/strict'
 import { afterEach, describe, test } from 'node:test'
 import { Client, FrameTooLargeError, Gateway, Intents, ValidationError, type ClientOptions, type GatewayOptions, type PresenceData, type WebSocketLike } from '../src/index.ts'
