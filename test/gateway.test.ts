@@ -87,6 +87,45 @@ describe('heartbeats', () => {
   })
 })
 
+describe('a heartbeat the server asks for (op 1)', () => {
+  // The next beat is due while the ACK of the one asked for is on its way:
+  // the server asks as soon as the first beat has its ACK, and has not
+  // acknowledged the second one when the third is due.
+  test('is answered at once and does not end a healthy connection at the next beat', { timeout: 5000 }, async () => {
+    fake = await startFakeGateway(undefined, { heartbeatInterval: 1000, ack: false })
+    const g = gateway(fake.url)
+    const closes: number[] = []
+    g.on('close', (c) => closes.push(c.code))
+    await g.connect()
+    const sock = fake.server.sockets[0]!
+    let beats = 0
+    const third = new Promise<void>((resolve, reject) => {
+      g.once('close', (c) => reject(new Error(`closed with ${c.code}`)))
+      const onFrame = sock.onFrame!
+      sock.onFrame = (f) => {
+        onFrame(f)
+        if (f.op !== 1) return
+        beats++
+        if (beats === 1) for (const op of [11, 1]) sock.send({ op })
+        if (beats === 3) resolve()
+      }
+    })
+    await third
+    assert.deepEqual(closes, [])
+  })
+
+  test('does not hide a connection whose ACKs stopped', { timeout: 6000 }, async () => {
+    fake = await startFakeGateway(undefined, { heartbeatInterval: 1000, ack: false })
+    const g = gateway(fake.url)
+    const closed = new Promise<number>((r) => g.once('close', (c) => r(c.code)))
+    await g.connect()
+    const sock = fake.server.sockets[0]!
+    const asks = setInterval(() => sock.send({ op: 1, d: null }), 100)
+    assert.equal(await closed, 4900)
+    clearInterval(asks)
+  })
+})
+
 describe('resume', () => {
   test('after a drop the next connection resumes with session_id and seq', async () => {
     fake = await startFakeGateway()
