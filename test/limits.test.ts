@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { closeAction, FrameTooLargeError, gatewayUrlFor } from '../src/index.ts'
+import { closeAction, FrameTooLargeError, gatewayUrlFor, RestClient } from '../src/index.ts'
 import { Outbox } from '../src/gateway/outbox.ts'
 import { backoffDelay } from '../src/gateway/policy.ts'
 import { bucketKey, WindowLimiter } from '../src/rest/limits.ts'
@@ -25,6 +25,33 @@ describe('rest buckets', () => {
     assert.equal(w.delay(100), 4900)
     assert.equal(w.delay(5000), 0)
   })
+})
+
+describe('the wait a 429 asks for', () => {
+  const inTwoMinutes = () => new Date(Date.now() + 120_000).toUTCString()
+  const cases: [string, unknown, () => string | null, number][] = [
+    ['retry_after', 0.5, () => '1', 0.5],
+    ['the header when the body has none', undefined, () => '7', 7],
+    ['the header when retry_after is 0', 0, () => '120', 120],
+    ['a date in the header', undefined, inTwoMinutes, 120],
+    ['a date in the header when retry_after is 0', 0, inTwoMinutes, 120],
+    ['1 s for a date that has passed', undefined, () => new Date(0).toUTCString(), 1],
+    ['1 s for a header that says nothing', 'soon', () => 'later', 1],
+    ['1 s without either', undefined, () => null, 1],
+    ['0 when the body says so and there is no header', 0, () => null, 0],
+  ]
+  for (const [what, body, header, seconds] of cases) {
+    test(what, async () => {
+      const waits: number[] = []
+      const fetch = async () => {
+        const h = header()
+        return Response.json({ retry_after: body }, { status: 429, headers: h === null ? {} : { 'Retry-After': h } })
+      }
+      const rest = new RestClient({ baseUrl: 'https://talk.example.org', token: 'mnb_t', maxRetries: 0, fetch, onRateLimit: (i) => waits.push(i.retryAfter) })
+      await assert.rejects(rest.getMe(), { status: 429 })
+      assert.ok(waits.length === 1 && Math.abs(waits[0]! - seconds) <= (seconds === 120 ? 5 : 0), `waits ${waits.join()}`)
+    })
+  }
 })
 
 describe('gateway frames', () => {

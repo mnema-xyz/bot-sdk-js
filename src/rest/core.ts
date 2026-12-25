@@ -5,7 +5,7 @@ import { assertSecureUrl, MAX_TIMER_MS, sleep, timerMs, trimSlash, type Logger }
 import { VERSION } from '../version.ts'
 import { MaxBytesExceededError, NotFoundError, requestFailure, RestError } from './error.ts'
 import { readBody } from './body.ts'
-import { Bucket, WindowLimiter, bucketKey, isMessagePost, redactPath } from './limits.ts'
+import { Bucket, WindowLimiter, bucketKey, isMessagePost, redactPath, retryAfterSeconds } from './limits.ts'
 
 export interface RestOptions {
   /** The server, for example https://talk.example.org (a trailing slash is fine). */
@@ -378,10 +378,3 @@ function processAttachmentStream(res: Response, maxBytes?: number, idle?: { ms: 
 export const MAX_RETRY_AFTER_S = 60
 // Spreads retries a little so that bots on one host do not return at once.
 const RETRY_JITTER_MS = 250
-
-/** The wait a 429 asks for: the body's retry_after, else Retry-After, else 1 s. */
-function retryAfterSeconds(body: unknown, header: string | null): number {
-  if (typeof body === 'number' && Number.isFinite(body) && body >= 0) return body
-  const h = Number(header)
-  return Number.isFinite(h) && h > 0 ? h : 1
-}

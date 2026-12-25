@@ -104,3 +104,17 @@ function splitQuery(path: string): [string, string] {
 export function isMessagePost(key: string): boolean {
   return key.startsWith('post-message:')
 }
+
+/**
+ * The seconds a 429 asks to wait: the body's retry_after, else Retry-After
+ * (seconds, or the date a proxy may send), else 1. A retry_after of 0 does not
+ * overrule a header that names a time.
+ */
+export function retryAfterSeconds(body: unknown, header: string | null): number {
+  const given = typeof body === 'number' && Number.isFinite(body) && body >= 0 ? body : undefined
+  if (given) return given
+  const seconds = Number(header)
+  if (Number.isFinite(seconds) && seconds > 0) return seconds
+  const untilDate = (Date.parse(header ?? '') - Date.now()) / 1000
+  return untilDate > 0 ? untilDate : (given ?? 1)
+}
