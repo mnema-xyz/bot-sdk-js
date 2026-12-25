@@ -250,6 +250,7 @@ export class RestCore {
     try {
       return await this.fetchImpl(this.url(path, query), init)
     } catch (err) {
+      if (init.signal?.aborted && err === init.signal.reason) throw err // the reason the caller gave
       if (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')) throw err
       const shown = redactPath(path)
       const message = redactText(err instanceof Error ? err.message : String(err), path)
