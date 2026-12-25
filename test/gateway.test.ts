@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, test } from 'node:test'
 import { Gateway, GatewayError, Intents, sanitizeResumeUrl, type GatewayOptions, type WebSocketLike } from '../src/index.ts'
 import { startFakeGateway, type FakeGateway } from './helpers/fakeGateway.ts'
+import type { TestSocket } from './helpers/wsServer.ts'
 
 let fake: FakeGateway | undefined
 let gw: Gateway | undefined
@@ -92,26 +93,24 @@ describe('a heartbeat the server asks for (op 1)', () => {
   // the server asks as soon as the first beat has its ACK, and has not
   // acknowledged the second one when the third is due.
   test('is answered at once and does not end a healthy connection at the next beat', { timeout: 5000 }, async () => {
-    fake = await startFakeGateway(undefined, { heartbeatInterval: 1000, ack: false })
-    const g = gateway(fake.url)
-    const closes: number[] = []
-    g.on('close', (c) => closes.push(c.code))
-    await g.connect()
-    const sock = fake.server.sockets[0]!
     let beats = 0
-    const third = new Promise<void>((resolve, reject) => {
-      g.once('close', (c) => reject(new Error(`closed with ${c.code}`)))
-      const onFrame = sock.onFrame!
-      sock.onFrame = (f) => {
-        onFrame(f)
-        if (f.op !== 1) return
-        beats++
-        if (beats === 1) for (const op of [11, 1]) sock.send({ op })
-        if (beats === 3) resolve()
-      }
-    })
-    await third
-    assert.deepEqual(closes, [])
+    let end!: (how: string) => void
+    const ended = new Promise<string>((r) => (end = r))
+    const onBeat = (s: TestSocket) => {
+      beats++
+      if (beats === 1) for (const op of [11, 1]) s.send({ op })
+      if (beats === 3) end('third beat')
+    }
+    // Listens from IDENTIFY on: the first beat may come before READY arrives.
+    const onIdentify = (s: TestSocket) => {
+      s.onFrame = (f) => f.op === 1 && onBeat(s)
+      fake!.ready(s)
+    }
+    fake = await startFakeGateway(undefined, { heartbeatInterval: 1000, onIdentify })
+    const g = gateway(fake.url)
+    g.once('close', (c) => end(`closed with ${c.code}`))
+    await g.connect()
+    assert.equal(await ended, 'third beat')
   })
 
   test('does not hide a connection whose ACKs stopped', { timeout: 6000 }, async () => {
