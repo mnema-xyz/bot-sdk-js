@@ -1,7 +1,7 @@
 // Bot manifests and the add link (doc/bots.md, "Adding a bot from a manifest").
 import type { IntentName } from './constants.ts'
 import type { CommandInput } from './types/commands.ts'
-import { validateCommands } from './builders/commands.ts'
+import { validateCommands, wireCommand } from './builders/commands.ts'
 import { checkLength, fail } from './builders/validate.ts'
 import { trimSlash } from './util.ts'
 
@@ -56,7 +56,8 @@ function validateAvatar(avatar: string): void {
 /** The manifest as base64url of its JSON (UTF-8), the fragment of the add link. */
 export function encodeManifest(manifest: Manifest): string {
   validateManifest(manifest)
-  return Buffer.from(JSON.stringify(manifest), 'utf8').toString('base64url')
+  const wire = manifest.commands ? { ...manifest, commands: manifest.commands.map(wireCommand) } : manifest
+  return Buffer.from(JSON.stringify(wire), 'utf8').toString('base64url')
 }
 
 /** The JSON of an encoded manifest (the inverse of encodeManifest). */

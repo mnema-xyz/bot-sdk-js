@@ -1,5 +1,5 @@
 // The routes of the bot REST API (/api/bot/v1), typed.
-import { validateCommand, validateCommands } from '../builders/commands.ts'
+import { validateCommand, validateCommands, wireCommand } from '../builders/commands.ts'
 import { validateMessageComponents } from '../builders/validate.ts'
 import type { Command, CommandInput, InteractionCallback, InteractionEditData, InteractionResponseData } from '../types/commands.ts'
 import type {
@@ -179,9 +179,5 @@ function interactionPath(id: string, token: string): string {
 }
 
 function withOptions(c: CommandInput): CommandInput {
-  const out: CommandInput = { ...c, options: c.options ?? [] }
-  if (typeof c.default_member_permissions === 'bigint' || typeof c.default_member_permissions === 'number') {
-    out.default_member_permissions = String(c.default_member_permissions)
-  }
-  return out
+  return { ...wireCommand(c), options: c.options ?? [] }
 }

@@ -29,6 +29,15 @@ function validateOptions(name: string, options: CommandOption[]): void {
   }
 }
 
+/**
+ * The command as the server takes it: permission bits as a decimal string.
+ * JSON has no bigint, and the server refuses a JSON number.
+ */
+export function wireCommand(c: CommandInput): CommandInput {
+  const bits = c.default_member_permissions
+  return typeof bits === 'bigint' || typeof bits === 'number' ? { ...c, default_member_permissions: String(bits) } : c
+}
+
 /** Throws a ValidationError when a command breaks a documented limit. */
 export function validateCommand(c: CommandInput): void {
   if (typeof c?.name !== 'string' || !NAME.test(c.name)) {
