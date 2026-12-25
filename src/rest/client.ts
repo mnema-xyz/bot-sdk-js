@@ -109,6 +109,7 @@ export class RestClient {
     if (data.allowed_mentions !== undefined) form.append('allowed_mentions', JSON.stringify(data.allowed_mentions))
     if (data.parent_id !== undefined) form.append('parent_id', data.parent_id)
     if (data.reply_to_id !== undefined) form.append('reply_to_id', data.reply_to_id)
+    if (data.lifetime_seconds !== undefined) form.append('lifetime_seconds', String(data.lifetime_seconds))
     form.append('file', blob, data.name)
     return this.core.request('POST', `/channels/${seg(channelId)}/upload`, { ...options, form })
   }

@@ -115,7 +115,7 @@ describe('request shapes: commands, uploads and components', () => {
 
   test('uploads a file as multipart with its name and caption', async () => {
     const rest = await client(ok)
-    await rest.uploadFile('c', { file: Buffer.from('hello'), name: 'note.txt', contentType: 'text/plain', content: 'see', reply_to_id: 'm1' })
+    await rest.uploadFile('c', { file: Buffer.from('hello'), name: 'note.txt', contentType: 'text/plain', content: 'see', reply_to_id: 'm1', lifetime_seconds: 3600 })
     const r = server!.requests[0]!
     assert.match(String(r.headers['content-type']), /^multipart\/form-data; boundary=/)
     const text = r.body.toString('utf8')
@@ -123,6 +123,7 @@ describe('request shapes: commands, uploads and components', () => {
     assert.match(text, /Content-Type: text\/plain\r\n\r\nhello/)
     assert.match(text, /name="content"\r\n\r\nsee/)
     assert.match(text, /name="reply_to_id"\r\n\r\nm1/)
+    assert.match(text, /name="lifetime_seconds"\r\n\r\n3600\r\n[^]*name="file"/, 'before the file, which the server reads last')
   })
 
   test('checks components before sending anything', async () => {

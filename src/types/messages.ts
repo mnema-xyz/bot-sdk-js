@@ -258,4 +258,6 @@ export interface UploadFileData {
   allowed_mentions?: AllowedMentions
   parent_id?: string
   reply_to_id?: string
+  /** Makes the server delete the message and its file that long after it is stored; see CreateMessageData. */
+  lifetime_seconds?: number
 }
