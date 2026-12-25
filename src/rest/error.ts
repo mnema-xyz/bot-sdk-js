@@ -1,4 +1,5 @@
 // The errors of the REST client.
+import { redactToken } from '../util.ts'
 import { redactPath, redactText } from './limits.ts'
 
 /**
@@ -118,6 +119,6 @@ export function requestFailure(err: unknown, method: string, path: string, botTo
   if (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')) return err
   const shown = redactPath(path)
   const said = err instanceof Error ? err.message : String(err)
-  const message = redactText(said, path).replaceAll(`Bot ${botToken}`, 'Bot :token')
+  const message = redactToken(redactText(said, path), botToken)
   return new RequestFailedError({ method, path: shown, message, cause: shown === path && message === said ? err : undefined })
 }

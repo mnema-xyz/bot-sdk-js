@@ -1,7 +1,7 @@
 // The gateway connection: HELLO, IDENTIFY or RESUME, heartbeats, dispatches
 // with their sequence numbers, and reconnects with backoff (doc/bots.md).
 import { GatewayOp } from '../constants.ts'
-import { Emitter, toError } from '../emitter.ts'
+import { Emitter, toError, withoutToken } from '../emitter.ts'
 import type { GatewayFrame, PresenceData, Ready } from '../types/gateway.ts'
 import { assertSecureUrl, botToken, isRecord, timerMs } from '../util.ts'
 import { Deadline } from './deadline.ts'
@@ -170,8 +170,9 @@ export class Gateway extends Emitter<GatewayEvents> {
       ws = (this.#o.webSocketFactory ?? defaultWebSocketFactory)(url, upgradeHeaders(this.token))
     } catch (err) {
       if (this.stopped || generation !== this.generation) return
-      if (refused && this.awaited) return this.fail(toError(err))
-      this.report(toError(err))
+      const error = withoutToken(toError(err), this.token)
+      if (refused && this.awaited) return this.fail(error)
+      this.report(error)
       this.scheduleReconnect('resume')
       return
     }

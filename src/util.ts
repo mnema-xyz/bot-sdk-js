@@ -65,6 +65,12 @@ export function botToken(token: string): string {
   return token === undefined || token === null ? token : String(token).trim()
 }
 
+/** text without the bot token of a quoted Authorization header, as it is or as JSON writes it. */
+export function redactToken(text: string, token: string): string {
+  const escaped = JSON.stringify(`Bot ${token}`).slice(1, -1)
+  return text.replaceAll(`Bot ${token}`, 'Bot :token').replaceAll(escaped, 'Bot :token')
+}
+
 /** What the server gets for v: its JSON, read again (undefined when JSON leaves it out). */
 export function asJson(v: unknown): unknown {
   return (JSON.parse(JSON.stringify({ v })) as { v?: unknown }).v

@@ -11,7 +11,7 @@ Bots that could not come online:
 - A heartbeat the server asks for (op 1) no longer ends a healthy connection with `4900` when a regular heartbeat is due at the same moment.
 - A `resume_gateway_url` that gives no HELLO is tried once. Before, the bot dialled it again for up to 110 seconds.
 - After `close()`, and after a fatal close code, the next `connect()` starts with the shortest wait again. Before, it went on with the wait the last outage had reached (up to a minute). `setPresence()` and `send()` on a closed bot no longer collect frames in memory.
-- A token with white space around it (the line break of a token file) works for the gateway too. The error for a token no header can carry (a line break inside) no longer quotes the token.
+- A token with white space around it (the line break of a token file) works for the gateway too. The error for a token no header can carry (a line break inside) no longer quotes the token, nor does one from a `fetch` or `webSocketFactory` of your own that quotes the header.
 - An activity text of several thousand characters could be set, but kept the bot offline after its next new session. It is now cut to 256 characters (the server shows 64). A number as the text is sent as text; before, the server closed the connection each time.
 - The presence status `offline` is accepted and means `invisible`, as in Mnema Talk and the Go SDK.
 

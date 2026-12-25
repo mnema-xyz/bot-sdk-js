@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { inspect } from 'node:util'
 import { describe, test } from 'node:test'
-import { Client, Gateway, Intents, RestClient } from '../src/index.ts'
+import { Client, Gateway, Intents, RestClient, type WebSocketLike } from '../src/index.ts'
 import { startFakeGateway } from './helpers/fakeGateway.ts'
 
 const TOKEN = 'mnb_super_secret_token_value'
@@ -59,6 +59,23 @@ describe('a token with characters around or in it', () => {
       await gw.connect().then(() => assert.fail('it was sent'), (e: unknown) => seen.push(e))
       assert.ok(seen.length >= 3)
       assert.doesNotMatch(inspect(seen, { depth: 10, showHidden: true }), /mnb_/)
+    })
+  }
+
+  for (const [what, webSocketFactory] of [
+    ["on Node's WebSocket", (url: string, headers: Record<string, string>) => new WebSocket(url, { headers } as never) as unknown as WebSocketLike],
+    ['that quotes the headers as JSON', (_url: string, headers: Record<string, string>) => {
+      throw new Error(`refused ${JSON.stringify(headers)}`, { cause: headers })
+    }],
+  ] as const) {
+    test(`a WebSocket factory ${what} does not bring the token into the error event`, { timeout: 3000 }, async () => {
+      const gw = new Gateway({ ...base, token: 'mnb_sec\nret', webSocketFactory })
+      const error = new Promise<Error>((r) => gw.once('error', r))
+      const connecting = gw.connect().catch((e: unknown) => e)
+      const seen = await error
+      await gw.close()
+      assert.match(seen.message, /Bot :token/)
+      assert.doesNotMatch(inspect([seen, await connecting], { depth: 10, showHidden: true }), /mnb_/)
     })
   }
 
