@@ -13,6 +13,7 @@ Bots that could not come online:
 - After `close()`, and after a fatal close code, the next `connect()` starts with the shortest wait again. Before, it went on with the wait the last outage had reached (up to a minute). `setPresence()` and `send()` on a closed bot no longer collect frames in memory.
 - A token with white space around it (the line break of a token file) works for the gateway too. One with a line break or another impossible character inside is refused at once; before, the error of the first request quoted the token.
 - An activity text of several thousand characters could be set, but kept the bot offline after its next new session. It is now cut to 256 characters (the server shows 64).
+- The presence status `offline` is accepted and means `invisible`, as in Mnema Talk and the Go SDK.
 
 Add link and components:
 

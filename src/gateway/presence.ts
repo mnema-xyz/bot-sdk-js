@@ -3,7 +3,8 @@
 import { ValidationError } from '../builders/validate.ts'
 import type { PresenceData } from '../types/gateway.ts'
 
-const STATUSES = new Set(['online', 'idle', 'dnd', 'invisible'])
+// The server takes offline as invisible.
+const STATUSES = new Set(['online', 'idle', 'dnd', 'invisible', 'offline'])
 const ACTIVITY_TYPES = new Set([0, 2, 3, 4, 5])
 
 export interface PresenceFrame {
@@ -26,7 +27,7 @@ function activityText(what: string, text: unknown): string | undefined {
 
 export function presenceFrame(p: PresenceData): PresenceFrame {
   if (!STATUSES.has(p?.status)) {
-    throw new ValidationError(`presence status must be online, idle, dnd or invisible, got "${String(p?.status)}"`)
+    throw new ValidationError(`presence status must be online, idle, dnd, invisible or offline, got "${String(p?.status)}"`)
   }
   const activities: PresenceFrame['activities'] = []
   if (p.activity) {

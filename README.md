@@ -104,7 +104,8 @@ new Client({ baseUrl, token, intents, presence?, logger?, rest?, gateway? })
   sent in IDENTIFY. `client.setPresence(...)` changes it later (op 3, at most
   5 a minute, extra ones dropped by the server). Activity types are
   `ActivityType.Playing` (0), `Listening` (2), `Watching` (3), `Custom` (4),
-  `Competing` (5). The server shows the first 64 characters of the activity.
+  `Competing` (5). The status `'offline'` means the same as `'invisible'`. The
+  server shows the first 64 characters of the activity.
 - `logger`: anything with `debug`, `info`, `warn`, `error` (for example `console`).
 - `rest`: `timeoutMs`, `maxRetries`, `localRateLimits`, `onRateLimit`, `fetch`, `userAgent`.
 - `allowInsecure`: allows an `http://` server that is not on this machine (a

@@ -68,6 +68,12 @@ describe('a presence that cannot be sent', () => {
     })
   }
 
+  test('offline is a status: IDENTIFY and setPresence send it, the server shows invisible', async () => {
+    assert.equal((await identified({ presence: { status: 'offline' } })).presence.status, 'offline')
+    gw!.setPresence({ status: 'offline', activity: null })
+    assert.deepEqual((await fake!.server.sockets[0]!.waitForOp(3)).d, { since: null, afk: false, status: 'offline', activities: [] })
+  })
+
   test('a custom activity needs only its state', async () => {
     const d = await identified({ presence: { status: 'online', activity: { type: 4, state: 'busy' } } })
     assert.deepEqual(d.presence.activities, [{ type: 4, state: 'busy' }])
