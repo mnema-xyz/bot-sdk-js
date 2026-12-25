@@ -10,6 +10,8 @@
 // needs a socket-level cap supplies a `WebSocketFactory` backed by a library
 // that has one (for example `ws` with `maxPayload`).
 
+import { assertSecureUrl } from '../util.ts'
+
 export interface SocketCloseEvent {
   code: number
   reason: string
@@ -27,6 +29,17 @@ export interface WebSocketLike {
 }
 
 export type WebSocketFactory = (url: string, headers: Record<string, string>) => WebSocketLike
+
+/**
+ * Refuses an address the bot must not or cannot dial: plain text to another
+ * host, or (a custom factory may take others) one that is no ws/wss URL.
+ */
+export function assertGatewayUrl(url: string, o: { allowInsecure?: boolean; webSocketFactory?: WebSocketFactory }): void {
+  assertSecureUrl(url, o.allowInsecure)
+  if (o.webSocketFactory) return
+  const protocol = URL.canParse(url) ? new URL(url).protocol : ''
+  if (protocol !== 'ws:' && protocol !== 'wss:') throw new TypeError(`the gateway address must be a ws:// or wss:// URL, got "${String(url)}"`)
+}
 
 export const defaultWebSocketFactory: WebSocketFactory = (url, headers) => {
   const parsed = new URL(url)

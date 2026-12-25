@@ -22,7 +22,7 @@ import {
   type BackoffOptions,
 } from './policy.ts'
 import { presenceFrame } from './presence.ts'
-import { defaultWebSocketFactory, frameText, type WebSocketLike } from './socket.ts'
+import { assertGatewayUrl, defaultWebSocketFactory, frameText, type WebSocketLike } from './socket.ts'
 
 export type { GatewayCloseInfo, GatewayEvents } from './events.ts'
 export type { GatewayOptions } from './options.ts'
@@ -149,15 +149,19 @@ export class Gateway extends Emitter<GatewayEvents> {
   private async open(): Promise<void> {
     const generation = this.generation
     let ws: WebSocketLike
+    let refused = false
     try {
       const base = await this.baseUrl()
-      assertSecureUrl(base, this.#o.allowInsecure)
+      refused = true // what the next line throws comes again with every attempt
+      assertGatewayUrl(base, this.#o)
+      refused = false
       const url = this.canResume() && this.resumeUrl ? sanitizeResumeUrl(this.resumeUrl, base) : base
       if (this.stopped || generation !== this.generation) return
       this.debug(`connecting to ${url}`)
       ws = (this.#o.webSocketFactory ?? defaultWebSocketFactory)(url, { Authorization: `Bot ${this.#o.token}` })
     } catch (err) {
       if (this.stopped || generation !== this.generation) return
+      if (refused && this.awaited) return this.fail(toError(err))
       this.report(toError(err))
       this.scheduleReconnect('resume')
       return
@@ -345,11 +349,15 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.scheduleReconnect(action)
   }
 
-  private fail(err: GatewayError): void {
+  /** Whether a connect() still waits for its READY. */
+  private get awaited(): boolean {
+    return this.pending !== undefined && !this.pending.settled
+  }
+
+  private fail(err: Error): void {
     this.stopped = true
     this.forget()
-    const awaited = this.pending !== undefined && !this.pending.settled
-    if (this.listenerCount('error') > 0 || !awaited) this.report(err)
+    if (this.listenerCount('error') > 0 || !this.awaited) this.report(err)
     this.settle(err)
   }
 
