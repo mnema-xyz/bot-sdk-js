@@ -3,7 +3,9 @@
 All notable changes to `@mnema-xyz/bot-sdk`. Versions follow
 [semver](https://semver.org).
 
-## Unreleased
+## 3.8.0 (2026-12-25)
+
+Tested with Mnema Talk 3.3.39 and newer.
 
 Bots that could not come online:
 

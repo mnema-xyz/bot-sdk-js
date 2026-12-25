@@ -118,7 +118,7 @@ new Client({ baseUrl, token, intents, presence?, logger?, rest?, gateway? })
 Options that no connection could be made with (intents that are missing or no
 whole number, an unknown status or activity type, a token with a line break
 inside) make `connect()` reject. A client that only uses `client.rest` or
-`client.commands` never needs them.
+`client.commands` needs the token, but no intents and no presence.
 
 Times are in milliseconds. A time that no timer can use (0, a negative number,
 NaN, more than 2147483647) means the default, for example
