@@ -167,8 +167,12 @@ describe('a presence that cannot be sent', () => {
 describe('properties', () => {
   test('connect() says when they cannot be sent', { timeout: 3000 }, async () => {
     await refused({ properties: { os: 1n } }, TypeError)
-    for (const properties of ['x', [], 5]) await refused({ properties }, /^TypeError: properties must be an object, got /)
+    for (const properties of ['x', [], 5, new Date()]) await refused({ properties }, /^TypeError: properties must be an object, got /)
     await refused({ properties: { os: 'x'.repeat(5000) } }, FrameTooLargeError)
+  })
+
+  test('JSON decides what the server gets: a function is left out', async () => {
+    assert.equal((await identified({ properties: () => 1 })).properties, undefined)
   })
 
   test('null means the default, as leaving them out', async () => {
