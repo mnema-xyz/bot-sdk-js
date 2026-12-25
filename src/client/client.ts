@@ -142,8 +142,8 @@ export class Client extends Emitter<ClientEvents> {
   private async findGatewayUrl(baseUrl: string, allowForeign: boolean): Promise<string> {
     try {
       const { url } = await this.rest.request<GatewayInfo>('GET', '/gateway', { signal: this.untilClose.signal })
-      if (allowForeign || sameGatewayHost(url, baseUrl)) return url
-      this.emit('debug', 'GET /gateway named another host than baseUrl; deriving the address instead')
+      if (url && (allowForeign || sameGatewayHost(url, baseUrl))) return url
+      this.emit('debug', 'GET /gateway named no address, or another host than baseUrl; deriving the address instead')
       return gatewayUrlFor(baseUrl)
     } catch (err) {
       this.emit('debug', `GET /gateway failed (${toError(err).message}); deriving the address`)

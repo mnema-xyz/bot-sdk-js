@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, test } from 'node:test'
-import { Gateway, GatewayError, Intents, sanitizeResumeUrl, type GatewayOptions } from '../src/index.ts'
+import { Gateway, GatewayError, Intents, sanitizeResumeUrl, type GatewayOptions, type WebSocketLike } from '../src/index.ts'
 import { startFakeGateway, type FakeGateway } from './helpers/fakeGateway.ts'
+import type { TestSocket } from './helpers/wsServer.ts'
 
 let fake: FakeGateway | undefined
 let gw: Gateway | undefined
@@ -87,6 +88,43 @@ describe('heartbeats', () => {
   })
 })
 
+describe('a heartbeat the server asks for (op 1)', () => {
+  // The next beat is due while the ACK of the one asked for is on its way:
+  // the server asks as soon as the first beat has its ACK, and has not
+  // acknowledged the second one when the third is due.
+  test('is answered at once and does not end a healthy connection at the next beat', { timeout: 5000 }, async () => {
+    let beats = 0
+    let end!: (how: string) => void
+    const ended = new Promise<string>((r) => (end = r))
+    const onBeat = (s: TestSocket) => {
+      beats++
+      if (beats === 1) for (const op of [11, 1]) s.send({ op })
+      if (beats === 3) end('third beat')
+    }
+    // Listens from IDENTIFY on: the first beat may come before READY arrives.
+    const onIdentify = (s: TestSocket) => {
+      s.onFrame = (f) => f.op === 1 && onBeat(s)
+      fake!.ready(s)
+    }
+    fake = await startFakeGateway(undefined, { heartbeatInterval: 1000, onIdentify })
+    const g = gateway(fake.url)
+    g.once('close', (c) => end(`closed with ${c.code}`))
+    await g.connect()
+    assert.equal(await ended, 'third beat')
+  })
+
+  test('does not hide a connection whose ACKs stopped', { timeout: 6000 }, async () => {
+    fake = await startFakeGateway(undefined, { heartbeatInterval: 1000, ack: false })
+    const g = gateway(fake.url)
+    const closed = new Promise<number>((r) => g.once('close', (c) => r(c.code)))
+    await g.connect()
+    const sock = fake.server.sockets[0]!
+    const asks = setInterval(() => sock.send({ op: 1, d: null }), 100)
+    assert.equal(await closed, 4900)
+    clearInterval(asks)
+  })
+})
+
 describe('resume', () => {
   test('after a drop the next connection resumes with session_id and seq', async () => {
     fake = await startFakeGateway()
@@ -148,6 +186,45 @@ describe('resume', () => {
     assert.equal(sanitizeResumeUrl('wss://talk.example.org:8443/api/bot/v1/gateway', base), base)
     assert.equal(sanitizeResumeUrl('https://talk.example.org/api/bot/v1/gateway', base), base)
     assert.equal(sanitizeResumeUrl('wss://talk.example.org/api/bot/v1/../../etc/passwd', base), base)
+  })
+})
+
+describe('the resume address', () => {
+  for (const [what, connect] of [
+    ['refuses the connection', (headers: object) => new WebSocket('ws://127.0.0.1:9/', { headers } as never)],
+    ['accepts it and stays silent', () => ({ readyState: 1, send() {}, close() {}, addEventListener() {} })],
+  ] as const) {
+    test(`a resume address that ${what} is tried once, then the normal address resumes`, { timeout: 3000 }, async () => {
+      fake = await startFakeGateway()
+      const { url, script } = fake
+      script.onIdentify = (s) => fake!.dispatch(s, 'READY', { session_id: 'session-1', resume_gateway_url: `${url}/node-7`, user: { id: 'u' } })
+      const dialled: string[] = []
+      const webSocketFactory = (u: string, headers: Record<string, string>) => {
+        dialled.push(u.slice(url.length))
+        return (u === url ? new WebSocket(u, { headers } as never) : connect(headers)) as WebSocketLike
+      }
+      const g = gateway(url, { webSocketFactory, helloTimeoutMs: 50 })
+      await g.connect()
+      const resumed = new Promise<void>((r) => g.once('resumed', r))
+      fake.server.sockets[0]!.destroy()
+      await resumed
+      assert.deepEqual(dialled, ['', '/node-7', ''])
+      assert.equal((await fake.server.sockets[1]!.waitForOp(6)).d.session_id, 'session-1')
+    })
+  }
+
+  test('a resume address that answered is used again after the next drop', async () => {
+    fake = await startFakeGateway()
+    const { url } = fake
+    fake.script.onIdentify = (s) => fake!.dispatch(s, 'READY', { session_id: 'session-1', resume_gateway_url: `${url}/node-7`, user: { id: 'u' } })
+    const g = gateway(url)
+    await g.connect()
+    for (const n of [0, 1]) {
+      const resumed = new Promise<void>((r) => g.once('resumed', r))
+      fake.server.sockets[n]!.destroy()
+      await resumed
+    }
+    assert.deepEqual(fake.server.sockets.map((s) => s.request.url?.endsWith('/node-7')), [false, true, true])
   })
 })
 
@@ -223,6 +300,31 @@ describe('close', () => {
     assert.equal((await g.connect()).session_id, 'session-2')
     assert.equal(kept, undefined)
   })
+
+  // Each failed connection doubles the wait: 20, 40, 80 ms with this backoff.
+  for (const [how, end] of [
+    ['close()', async (g: Gateway) => g.close()],
+    ['a fatal close', async (g: Gateway) => {
+      fake!.script.onIdentify = (s) => s.close(4004, 'refused')
+      await new Promise((r) => g.once('error', r))
+    }],
+  ] as const) {
+    test(`after ${how} the next connect() waits as briefly as the first one`, async () => {
+      fake = await startFakeGateway(undefined, { onIdentify: (s) => s.destroy() })
+      const g = gateway(fake.url, { reconnect: { minDelayMs: 20, maxDelayMs: 5000 }, random: () => 1 })
+      const waits: string[] = []
+      g.on('debug', (m) => m.startsWith('reconnecting in') && waits.push(m))
+      const failures = async (n: number) => {
+        void g.connect().catch(() => {})
+        while (waits.length < n) await new Promise((r) => g.once('debug', r))
+      }
+      await failures(3)
+      await end(g)
+      fake.script.onIdentify = (s) => s.destroy()
+      await failures(4)
+      assert.deepEqual(waits, [20, 40, 80, 20].map((ms) => `reconnecting in ${ms} ms`))
+    })
+  }
 
   test('close() while connecting rejects connect()', async () => {
     fake = await startFakeGateway(undefined, { onIdentify: () => {} })

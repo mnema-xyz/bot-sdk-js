@@ -11,6 +11,14 @@ export class FrameTooLargeError extends Error {
   override name = 'FrameTooLargeError'
 }
 
+/** The frame's JSON; throws when the server would not take it for its size. */
+export function encodeFrame(frame: { op: number; d: unknown }): string {
+  const text = JSON.stringify(frame)
+  const bytes = Buffer.byteLength(text, 'utf8')
+  if (bytes > MAX_FRAME_BYTES) throw new FrameTooLargeError(`gateway frame of ${bytes} bytes exceeds ${MAX_FRAME_BYTES}`)
+  return text
+}
+
 export class Outbox {
   private limiter = new WindowLimiter(PER_MINUTE, 60_000)
   private queue: string[] = []
@@ -32,16 +40,18 @@ export class Outbox {
     this.limiter = new WindowLimiter(PER_MINUTE, 60_000)
   }
 
-  /** Encodes a frame and sends it now, or queues it while the budget is spent. */
+  /**
+   * Encodes a frame and sends it now, or queues it while the budget is spent.
+   * Without a connection it is dropped: attach() starts with an empty queue.
+   */
   send(frame: { op: number; d: unknown }, priority = false): void {
-    const text = JSON.stringify(frame)
-    const bytes = Buffer.byteLength(text, 'utf8')
-    if (bytes > MAX_FRAME_BYTES) throw new FrameTooLargeError(`gateway frame of ${bytes} bytes exceeds ${MAX_FRAME_BYTES}`)
+    const text = encodeFrame(frame)
     if (priority) {
       this.limiter.take(Date.now())
       this.write?.(text)
       return
     }
+    if (!this.write) return
     this.queue.push(text)
     this.flush()
   }

@@ -29,6 +29,11 @@ function validateOptions(name: string, options: CommandOption[]): void {
   }
 }
 
+/** Permission bits as the server takes them, a decimal string: JSON has no bigint, and the server refuses a JSON number. */
+export function permissionBits(bits: unknown): unknown {
+  return typeof bits === 'bigint' || typeof bits === 'number' ? String(bits) : bits
+}
+
 /** Throws a ValidationError when a command breaks a documented limit. */
 export function validateCommand(c: CommandInput): void {
   if (typeof c?.name !== 'string' || !NAME.test(c.name)) {

@@ -36,7 +36,8 @@ export interface Ready {
   heartbeat_interval: number
 }
 
-export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'invisible'
+/** `offline` is another word for `invisible`. */
+export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'invisible' | 'offline'
 
 export interface Activity {
   name: string

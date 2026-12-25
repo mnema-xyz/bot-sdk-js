@@ -169,3 +169,74 @@ describe('downloadAttachment: timeouts, aborts and errors', () => {
     )
   })
 })
+
+describe('downloadAttachment in a short outage', () => {
+  for (const status of [502, 503, 504]) {
+    test(`a ${status} is tried again, as for every GET`, async () => {
+      const rest = await client((_req, res) => (server!.requests.length === 1 ? res.writeHead(status).end('busy') : res.writeHead(200).end('file')))
+      const { stream } = await rest.downloadAttachment('m1')
+      assert.equal((await readAll(stream)).toString(), 'file')
+      assert.equal(server!.requests.length, 2)
+    })
+  }
+
+  test('after the last retry the answer is thrown; a 500 is not tried again', async () => {
+    server = await startHttpServer((req, res) => res.writeHead(req.url.endsWith('gone') ? 503 : 500).end('no'))
+    const rest = new RestClient({ baseUrl: server.url, token: 'mnb_secret', maxRetries: 1 })
+    await assert.rejects(rest.downloadAttachment('gone'), (e: unknown) => e instanceof RestError && e.status === 503)
+    assert.equal(server.requests.length, 2)
+    await assert.rejects(rest.downloadAttachment('broken'), (e: unknown) => e instanceof RestError && e.status === 500)
+    assert.equal(server.requests.length, 3)
+  })
+
+  // The clock stands still: only the signal can end the wait.
+  test('signal ends the wait for the next try', { timeout: 3000 }, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const abort = new AbortController()
+    const reason = new Error('no longer needed')
+    let asked = 0
+    const fetch = async () => {
+      asked++
+      setImmediate(() => abort.abort(reason))
+      return new Response('busy', { status: 503 })
+    }
+    const rest = new RestClient({ baseUrl: 'https://talk.example.org', token: 'mnb_t', fetch })
+    await assert.rejects(rest.downloadAttachment('m1', { signal: abort.signal }), (e) => e === reason)
+    assert.equal(asked, 1)
+  })
+})
+
+describe('maxBytes', () => {
+  const file: Handler = (_req, res) => void res.writeHead(200).end('12345')
+
+  for (const value of [Number.NaN, -1, -Infinity, -1n, '-1', 'ten', '5MB', '', ' ', null, true, {}]) {
+    test(`${JSON.stringify(String(value))} (${typeof value}) is refused before any request`, async () => {
+      const rest = await client(file)
+      const download = rest.downloadAttachment('m1', { maxBytes: value as number })
+      await assert.rejects(download, { name: 'TypeError', message: /^maxBytes must be a number of at least 0/ })
+      assert.equal(server!.requests.length, 0)
+    })
+  }
+
+  for (const value of [undefined, Infinity, 5, '5', ' 1e3 ', 5n] as (number | undefined)[]) {
+    test(`${value} (${typeof value}) takes a file of 5 bytes`, async () => {
+      const rest = await client(file)
+      assert.equal((await readAll((await rest.downloadAttachment('m1', { maxBytes: value })).stream)).toString(), '12345')
+    })
+  }
+
+  for (const value of ['4', 4n]) {
+    test(`${value} (${typeof value}) limits as the number does`, async () => {
+      const rest = await client(file)
+      const refused = async () => readAll((await rest.downloadAttachment('m1', { maxBytes: value as unknown as number })).stream)
+      await assert.rejects(refused, (e: unknown) => e instanceof MaxBytesExceededError && e.maxBytes === 4)
+    })
+  }
+
+  test('0 takes an empty file and refuses any other', async () => {
+    const rest = await client((req, res) => void res.writeHead(200).end(req.url.endsWith('empty') ? '' : '12345'))
+    assert.equal((await readAll((await rest.downloadAttachment('empty', { maxBytes: 0 })).stream)).length, 0)
+    const refused = async () => readAll((await rest.downloadAttachment('full', { maxBytes: 0 })).stream)
+    await assert.rejects(refused, MaxBytesExceededError)
+  })
+})

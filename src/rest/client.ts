@@ -1,5 +1,5 @@
 // The routes of the bot REST API (/api/bot/v1), typed.
-import { validateCommand, validateCommands } from '../builders/commands.ts'
+import { permissionBits, validateCommand, validateCommands } from '../builders/commands.ts'
 import { validateMessageComponents } from '../builders/validate.ts'
 import type { Command, CommandInput, InteractionCallback, InteractionEditData, InteractionResponseData } from '../types/commands.ts'
 import type {
@@ -109,6 +109,7 @@ export class RestClient {
     if (data.allowed_mentions !== undefined) form.append('allowed_mentions', JSON.stringify(data.allowed_mentions))
     if (data.parent_id !== undefined) form.append('parent_id', data.parent_id)
     if (data.reply_to_id !== undefined) form.append('reply_to_id', data.reply_to_id)
+    if (data.lifetime_seconds) form.append('lifetime_seconds', String(data.lifetime_seconds))
     form.append('file', blob, data.name)
     return this.core.request('POST', `/channels/${seg(channelId)}/upload`, { ...options, form })
   }
@@ -116,7 +117,8 @@ export class RestClient {
   /**
    * Streams a message attachment by its media id without following redirects.
    * Throws NotFoundError if missing or not accessible to the bot.
-   * Throws MaxBytesExceededError if maxBytes is exceeded.
+   * Throws MaxBytesExceededError if maxBytes is exceeded, and a TypeError
+   * before any request if maxBytes is not a number of at least 0.
    */
   downloadAttachment(id: string, options?: DownloadAttachmentOptions): Promise<DownloadedAttachment> {
     return this.core.download(`/media/${seg(id)}`, options)
@@ -179,9 +181,6 @@ function interactionPath(id: string, token: string): string {
 }
 
 function withOptions(c: CommandInput): CommandInput {
-  const out: CommandInput = { ...c, options: c.options ?? [] }
-  if (typeof c.default_member_permissions === 'bigint' || typeof c.default_member_permissions === 'number') {
-    out.default_member_permissions = String(c.default_member_permissions)
-  }
-  return out
+  const bits = permissionBits(c.default_member_permissions)
+  return { ...c, options: c.options ?? [], ...(typeof bits === 'string' && { default_member_permissions: bits }) }
 }

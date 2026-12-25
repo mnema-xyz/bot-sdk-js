@@ -1,6 +1,8 @@
 // A small typed event emitter. A listener that throws or returns a rejected
 // promise does not break the emitter: the error goes to onListenerError.
 
+import { redactToken } from './util.ts'
+
 type EventMap = { [event: string]: unknown[] }
 type Entry = { fn: (...args: never[]) => unknown; once: boolean }
 
@@ -57,4 +59,10 @@ export class Emitter<E extends { [K in keyof E]: unknown[] } = EventMap> {
 /** Turns anything thrown into an Error. */
 export function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err))
+}
+
+/** The error, or one without stack and cause of the first when its message quotes the bot token (a WebSocket factory may quote the header it got). */
+export function withoutToken(err: Error, token: string): Error {
+  const message = redactToken(err.message, token)
+  return message === err.message ? err : Object.assign(new Error(message), { name: err.name })
 }

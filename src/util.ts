@@ -56,6 +56,32 @@ export function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+/**
+ * The bot token as text, without white space around it (a token file ends with
+ * a line break, and may be read as a Buffer). REST calls worked with it, since
+ * headers are trimmed, but IDENTIFY was refused.
+ */
+export function botToken(token: string): string {
+  return token === undefined || token === null ? token : String(token).trim()
+}
+
+/** text without the bot token of a quoted Authorization header, as it is or as JSON writes it. */
+export function redactToken(text: string, token: string): string {
+  const escaped = JSON.stringify(`Bot ${token}`).slice(1, -1)
+  return text.replaceAll(`Bot ${token}`, 'Bot :token').replaceAll(escaped, 'Bot :token')
+}
+
+/** What the server gets for v: its JSON, read again (undefined when JSON leaves it out). */
+export function asJson(v: unknown): unknown {
+  return (JSON.parse(JSON.stringify({ v })) as { v?: unknown }).v
+}
+
+/** A refused value for an error message: a number as it is, else only the type, since a secret may be in the wrong place. */
+export function described(v: unknown): string {
+  if (typeof v === 'number') return String(v)
+  return v === null ? 'null' : typeof v
+}
+
 /** True for localhost, 127.x and ::1: the hosts where a plain-text connection stays on the machine. */
 export function isLoopbackHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, '')

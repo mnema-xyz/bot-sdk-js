@@ -1,13 +1,14 @@
 // The gateway connection: HELLO, IDENTIFY or RESUME, heartbeats, dispatches
 // with their sequence numbers, and reconnects with backoff (doc/bots.md).
 import { GatewayOp } from '../constants.ts'
-import { Emitter, toError } from '../emitter.ts'
+import { Emitter, toError, withoutToken } from '../emitter.ts'
 import type { GatewayFrame, PresenceData, Ready } from '../types/gateway.ts'
-import { assertSecureUrl, isRecord, timerMs, type Logger } from '../util.ts'
-import { VERSION } from '../version.ts'
+import { assertSecureUrl, botToken, isRecord, timerMs } from '../util.ts'
 import { Deadline } from './deadline.ts'
 import type { GatewayEvents, Pending } from './events.ts'
 import { Heartbeat, heartbeatInterval } from './heartbeat.ts'
+import { assertUsable, identifyFrame } from './identify.ts'
+import type { GatewayOptions } from './options.ts'
 import { Outbox } from './outbox.ts'
 import {
   backoffDelay,
@@ -21,36 +22,10 @@ import {
   type BackoffOptions,
 } from './policy.ts'
 import { presenceFrame } from './presence.ts'
-import { defaultWebSocketFactory, frameText, type WebSocketFactory, type WebSocketLike } from './socket.ts'
+import { assertGatewayUrl, defaultWebSocketFactory, frameText, upgradeHeaders, type WebSocketLike } from './socket.ts'
 
 export type { GatewayCloseInfo, GatewayEvents } from './events.ts'
-
-export interface GatewayOptions {
-  token: string
-  /** The sum of the intent bits, or a list of them. */
-  intents: number | readonly number[]
-  /** The gateway address, or a function that finds it (for example through GET /gateway). */
-  url: string | (() => Promise<string>)
-  /** The status to start with, sent in IDENTIFY. */
-  presence?: PresenceData
-  /** IDENTIFY's `properties`. */
-  properties?: Record<string, string>
-  logger?: Logger
-  /** Allow ws:// for a host that is not loopback (the token then travels in clear text). Default false. */
-  allowInsecure?: boolean
-  webSocketFactory?: WebSocketFactory
-  reconnect?: BackoffOptions
-  /** How long after a drop a RESUME is tried, 0 for never; the server keeps sessions 2 minutes. Default 110000 ms. */
-  resumeWindowMs?: number // NaN: the default
-  /** How long a connection may take to deliver HELLO after it was started (upgrade included). Default 30000 ms, as in the Go SDK. */
-  helloTimeoutMs?: number // 0, NaN or out of range: the default
-  /** Randomness of jitter and backoff (tests make it fixed). */
-  random?: () => number
-}
-
-function intentBits(i: number | readonly number[]): number {
-  return typeof i === 'number' ? i : i.reduce((a, b) => a | b, 0)
-}
+export type { GatewayOptions } from './options.ts'
 
 export class Gateway extends Emitter<GatewayEvents> {
   readonly #o: GatewayOptions
@@ -66,6 +41,8 @@ export class Gateway extends Emitter<GatewayEvents> {
   /** Counts connect() and close() calls, so a stale open() does nothing. */
   private generation = 0
   private identified = false
+  /** Whether the current connection has delivered HELLO. */
+  private greeted = false
   private stopped = true
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined
   private readonly helloDeadline = new Deadline()
@@ -85,6 +62,10 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.heartbeat = new Heartbeat(() => this.sendHeartbeat(), () => this.onZombie(), options.random)
   }
 
+  private get token(): string {
+    return botToken(this.#o.token)
+  }
+
   /** The session id of READY, while there is one. */
   get session(): { id: string; seq: number | null } | undefined {
     return this.sessionId ? { id: this.sessionId, seq: this.seq } : undefined
@@ -102,7 +83,13 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.pending = { resolve, reject, promise, settled: false }
     this.stopped = false
     this.generation++
-    void this.open()
+    try {
+      // Not in the constructor: a client used for REST alone may have such options.
+      assertUsable(this.#o, this.token, this.presence)
+      void this.open()
+    } catch (err) {
+      this.fail(toError(err))
+    }
     return promise
   }
 
@@ -115,8 +102,7 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.helloDeadline.stop()
     this.heartbeat.stop()
     this.outbox.reset()
-    // The next connect() identifies: a resumed session gets no READY.
-    this.sessionId = undefined
+    this.forget()
     this.settle(new Error('the gateway was closed'))
     const ws = this.ws
     this.ws = undefined
@@ -131,6 +117,14 @@ export class Gateway extends Emitter<GatewayEvents> {
       })
       ws.close(code)
     })
+  }
+
+  /** Ends the session: the next connect() starts like the first one, and identifies (a resumed session gets no READY). */
+  private forget(): void {
+    this.sessionId = this.resumeUrl = this.droppedAt = undefined
+    this.seq = null
+    this.attempts = 0
+    this.identified = false
   }
 
   /** Sets the bot's status and activity (op 3); kept for the IDENTIFY of later connections. */
@@ -164,20 +158,26 @@ export class Gateway extends Emitter<GatewayEvents> {
   private async open(): Promise<void> {
     const generation = this.generation
     let ws: WebSocketLike
+    let refused = false
     try {
       const base = await this.baseUrl()
-      assertSecureUrl(base, this.#o.allowInsecure)
+      refused = true // what the next line throws comes again with every attempt
+      assertGatewayUrl(base, this.#o)
+      refused = false
       const url = this.canResume() && this.resumeUrl ? sanitizeResumeUrl(this.resumeUrl, base) : base
       if (this.stopped || generation !== this.generation) return
       this.debug(`connecting to ${url}`)
-      ws = (this.#o.webSocketFactory ?? defaultWebSocketFactory)(url, { Authorization: `Bot ${this.#o.token}` })
+      ws = (this.#o.webSocketFactory ?? defaultWebSocketFactory)(url, upgradeHeaders(this.token))
     } catch (err) {
       if (this.stopped || generation !== this.generation) return
-      this.report(toError(err))
+      const error = withoutToken(toError(err), this.token)
+      if (refused && this.awaited) return this.fail(error)
+      this.report(error)
       this.scheduleReconnect('resume')
       return
     }
     this.ws = ws
+    this.greeted = false
     // The heartbeat that detects dead connections starts only at HELLO.
     this.helloDeadline.start(timerMs(this.#o.helloTimeoutMs, 30_000), () => {
       if (this.ws === ws && !this.stopped) this.dropConnection(ZOMBIE_CLOSE_CODE, 'no HELLO from the gateway')
@@ -251,6 +251,7 @@ export class Gateway extends Emitter<GatewayEvents> {
       this.dropConnection(ZOMBIE_CLOSE_CODE, 'HELLO without a heartbeat interval')
       return
     }
+    this.greeted = true
     const safeInterval = Math.min(300_000, Math.max(1_000, interval))
     this.outbox.attach((text) => ws.send(text))
     this.heartbeat.start(safeInterval)
@@ -263,18 +264,12 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.resumeUrl = undefined
     this.seq = null
     this.debug('identifying')
-    const d: Record<string, unknown> = {
-      token: this.#o.token,
-      intents: intentBits(this.#o.intents),
-      properties: this.#o.properties ?? { os: process.platform, browser: `mnema-talk-sdk/${VERSION}`, device: 'mnema-talk-sdk' },
-    }
-    if (this.presence) d.presence = presenceFrame(this.presence)
-    this.outbox.send({ op: GatewayOp.Identify, d })
+    this.outbox.send(identifyFrame(this.#o, this.token, this.presence))
   }
 
   private sendResume(): void {
     this.debug(`resuming session ${this.sessionId} at seq ${this.seq}`)
-    this.outbox.send({ op: GatewayOp.Resume, d: { token: this.#o.token, session_id: this.sessionId, seq: this.seq } })
+    this.outbox.send({ op: GatewayOp.Resume, d: { token: this.token, session_id: this.sessionId, seq: this.seq } })
   }
 
   private sendHeartbeat(): void {
@@ -351,6 +346,9 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.heartbeat.stop()
     this.outbox.reset()
     if (this.stopped) return
+    // An address that gives no HELLO is not tried again: the next connection
+    // resumes at the gateway's normal address.
+    if (!this.greeted) this.resumeUrl = undefined
     const action = closeAction(code)
     const meaning = reason || closeMeaning(code)
     this.debug(`closed with ${code} (${meaning}): ${action}`)
@@ -361,11 +359,15 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.scheduleReconnect(action)
   }
 
-  private fail(err: GatewayError): void {
+  /** Whether a connect() still waits for its READY. */
+  private get awaited(): boolean {
+    return this.pending !== undefined && !this.pending.settled
+  }
+
+  private fail(err: Error): void {
     this.stopped = true
-    this.sessionId = undefined
-    const awaited = this.pending !== undefined && !this.pending.settled
-    if (this.listenerCount('error') > 0 || !awaited) this.report(err)
+    this.forget()
+    if (this.listenerCount('error') > 0 || !this.awaited) this.report(err)
     this.settle(err)
   }
 

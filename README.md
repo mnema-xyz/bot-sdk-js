@@ -96,16 +96,29 @@ new Client({ baseUrl, token, intents, presence?, logger?, rest?, gateway? })
 
 - `intents`: the sum of `Intents.Guilds` (1), `Intents.GuildMembers` (2),
   `Intents.GuildMessages` (512), `Intents.GuildMessageReactions` (1024), or a
-  list of them. Interactions need none. Asking for more than the admin
-  allowed closes with `4014`.
+  list of them. A bot that only answers interactions passes 0. Asking for
+  more than the admin allowed closes with `4014`.
+- `token`: white space around it (the line break at the end of a token file) is
+  dropped.
 - `presence`: `{ status: 'online' | 'idle' | 'dnd' | 'invisible', activity?: { name, type } }`,
   sent in IDENTIFY. `client.setPresence(...)` changes it later (op 3, at most
   5 a minute, extra ones dropped by the server). Activity types are
   `ActivityType.Playing` (0), `Listening` (2), `Watching` (3), `Custom` (4),
-  `Competing` (5).
+  `Competing` (5). The status `'offline'` means the same as `'invisible'`. The
+  server shows the first 64 characters of the activity.
 - `logger`: anything with `debug`, `info`, `warn`, `error` (for example `console`).
 - `rest`: `timeoutMs`, `maxRetries`, `localRateLimits`, `onRateLimit`, `fetch`, `userAgent`.
+- `allowInsecure`: allows an `http://` server that is not on this machine (a
+  home server in the LAN, for example); the token then travels in clear text.
+- `allowForeignGateway`: dials the address `GET /gateway` names even when its
+  host is not the one of `baseUrl`; by default the address is then derived
+  from `baseUrl`.
 - `gateway`: `url` (a fixed address), `reconnect`, `resumeWindowMs`, `helloTimeoutMs` (30 s), `webSocketFactory`, `properties` (IDENTIFY's).
+
+Options that no connection could be made with (intents that are missing or no
+whole number, an unknown status or activity type, a token with a line break
+inside) make `connect()` reject. A client that only uses `client.rest` or
+`client.commands` never needs them.
 
 Times are in milliseconds. A time that no timer can use (0, a negative number,
 NaN, more than 2147483647) means the default, for example
@@ -149,7 +162,7 @@ on `error`.
 | `editMessage(channelId, messageId, { content?, components?, allowed_mentions? })` | `PATCH /channels/{id}/messages/{id}` |
 | `deleteMessage(channelId, messageId)` | `DELETE /channels/{id}/messages/{id}` |
 | `addReaction(channelId, messageId, emoji)`, `removeReaction(...)` | `PUT`, `DELETE .../reactions/{emoji}/@me` |
-| `uploadFile(channelId, { file: Blob \| Buffer, name, content?, contentType?, allowed_mentions?, parent_id?, reply_to_id? }, { signal?, timeoutMs? })` | `POST /channels/{id}/upload` |
+| `uploadFile(channelId, { file: Blob \| Buffer, name, content?, contentType?, allowed_mentions?, parent_id?, reply_to_id?, lifetime_seconds? }, { signal?, timeoutMs? })` | `POST /channels/{id}/upload` |
 | `downloadAttachment(id, { maxBytes?, signal?, timeoutMs? })` | `GET /media/{id}` |
 | `listMembers()`, `getMember(userId)` | `GET /members`, `GET /members/{id}` |
 | `listCommands()`, `setCommands(list)`, `createCommand(cmd)`, `deleteCommand(id)` | `/commands` |
@@ -169,10 +182,11 @@ server's), `body`, `method` and `path`. In `path`, in `onRateLimit`'s info
 and in the client's logs an interaction or webhook token is replaced by
 `:token` (for example `/interactions/<id>/:token/callback`). Redirects are
 not followed: a `3xx` answer throws a `RestError` with its status, so the
-bot token goes to `baseUrl` only. A request that gets no answer throws a
-`RequestFailedError` with `method`, `path` and the underlying message, the
-token replaced there too (`cause` is kept only on routes without a token);
-aborts and timeouts are thrown as they are. The client reads at most 16 MiB
+bot token goes to `baseUrl` only. A request that gets no answer, or only a
+part of it, throws a `RequestFailedError` with `method`, `path` and the
+underlying message, the token replaced there too (`cause` is kept only on
+routes without a token); aborts (with the reason you gave) and timeouts are
+thrown as they are. The client reads at most 16 MiB
 of a JSON or error answer (the same bound as the Go SDK); a larger one is
 cancelled and throws `ResponseTooLargeError` with `status` and `maxBytes`.
 
@@ -199,7 +213,7 @@ const { contentType, size, filename, stream } = await client.rest.downloadAttach
 `downloadAttachment` streams a message attachment by its id without following redirects:
 - Needs Mnema Talk 3.3.0 or newer (bots can download attachments from that release on).
 - Returns `{ contentType, size, filename, stream }`, where `stream` is a `ReadableStream<Uint8Array>`.
-- `maxBytes`: aborts and throws `MaxBytesExceededError` if the server's `Content-Length` header or the bytes read while streaming exceed the limit.
+- `maxBytes`: aborts and throws `MaxBytesExceededError` if the server's `Content-Length` header or the bytes read while streaming exceed the limit. Left out or `Infinity` means no limit, 0 takes only an empty file. A number as text (of an environment variable) or a bigint is taken as that number; anything else that is not a number of at least 0 (`NaN`, a negative number, an empty text) throws a `TypeError` before any request.
 - `timeoutMs`: how long to wait for the response headers, and then the longest the body may stay silent, in milliseconds (defaults to `rest.timeoutMs`, 15 s). A body that keeps arriving can take as long as it needs; one that stalls ends with a `TimeoutError`. Pass `signal` or `maxBytes` to bound the whole download. The Go SDK differs: its `DownloadOptions.Timeout` ends the whole request, body included, and is off by default.
 - `signal`: optional `AbortSignal` to cancel the download.
 - Throws `NotFoundError` (status 404) when the attachment does not exist, the message was deleted/expired, or the bot lacks permission to view the channel/DM.
@@ -298,7 +312,8 @@ The builders check the documented limits and throw a `ValidationError` at
 once: `custom_id` 1 to 100 characters and unique in a message, 5 buttons or
 one select per row, 5 rows, 25 components, button labels up to 80, select
 options 1 to 25 (labels and values up to 100, values unique), placeholders
-up to 150, `min_values` 0 to 25 and `max_values` 1 to 25; a modal has a title
+up to 150, `min_values` 0 to 25 and `max_values` 1 to 25, for a string select
+at most the number of its options; a modal has a title
 up to 45 and 1 to 5 text inputs (labels up to 45, lengths 0 to 4000). The
 same checks run on plain objects passed to `createMessage`, `editMessage`
 and the interaction answers. The full rules are in
@@ -312,11 +327,11 @@ and the interaction answers. The full rules are in
   back before they would be refused (`localRateLimits: false` turns that
   off) and keeps a bucket per route, with the channel id as its major part.
   A `429` pauses its bucket (or, with `global: true`, every request) for
-  `retry_after` seconds (the `Retry-After` header when the body has none) and
-  sends the request again, up to `maxRetries` (3) times; then it throws a
+  `retry_after` seconds (the `Retry-After` header, seconds or a date, when the
+  body has none) and sends the request again, up to `maxRetries` (3) times; then it throws a
   `RestError` with `retryAfter` and `global`. A 429 that asks for more than
   60 seconds is not waited for: it throws at once. `onRateLimit` is told about
-  every 429. A `GET` that answers `502`, `503` or `504` is also sent again
+  every 429. A `GET` (`downloadAttachment` too) that answers `502`, `503` or `504` is also sent again
   (up to `maxRetries` times, after 0.5 s, 1 s, 2 s, ...). Slow mode answers 429 the same way. Each attempt times out after
   `timeoutMs` (15 s, [more when it sends a file](#uploading-files)); pass
   `signal` to `request` or `uploadFile` to cancel.
@@ -332,7 +347,8 @@ and the interaction answers. The full rules are in
 - After a drop the SDK opens a new connection and sends RESUME with the
   `session_id` and the last `seq` while it is within the server's 2-minute
   window (`resumeWindowMs`, 110 s by default); the server replays what was
-  missed and sends `RESUMED`. On INVALID_SESSION it identifies again on the
+  missed and sends `RESUMED`. An address from READY that gives no HELLO is
+  tried once, then the normal one. On INVALID_SESSION it identifies again on the
   same connection.
 - Reconnects back off exponentially with jitter, from 1 s up to 60 s
   (`gateway: { reconnect: { minDelayMs, maxDelayMs } }`); after `4008`

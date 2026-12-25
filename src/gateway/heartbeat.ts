@@ -40,7 +40,8 @@ export class Heartbeat {
         this.onZombie()
         return
       }
-      this.now()
+      this.acked = false
+      this.beat()
       let delay = this.interval
       if (!Number.isFinite(delay) || delay > 300_000) {
         delay = 300_000
@@ -60,9 +61,12 @@ export class Heartbeat {
     this.timer = setTimeout(tick, firstDelay)
   }
 
-  /** Sends a heartbeat at once (also when the server asks with op 1). */
+  /**
+   * Answers a server that asks for a heartbeat (op 1). Only the regular beats
+   * wait for an ACK: one asked for just before a regular beat would leave its
+   * ACK no time. A dead connection still shows at the regular beats.
+   */
   now(): void {
-    this.acked = false
     this.beat()
   }
 
