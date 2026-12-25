@@ -3,11 +3,12 @@
 import { GatewayOp } from '../constants.ts'
 import { Emitter, toError } from '../emitter.ts'
 import type { GatewayFrame, PresenceData, Ready } from '../types/gateway.ts'
-import { assertSecureUrl, isRecord, timerMs, type Logger } from '../util.ts'
+import { assertSecureUrl, isRecord, timerMs } from '../util.ts'
 import { Deadline } from './deadline.ts'
 import type { GatewayEvents, Pending } from './events.ts'
 import { Heartbeat, heartbeatInterval } from './heartbeat.ts'
 import { identifyFrame } from './identify.ts'
+import type { GatewayOptions } from './options.ts'
 import { encodeFrame, Outbox } from './outbox.ts'
 import {
   backoffDelay,
@@ -21,32 +22,10 @@ import {
   type BackoffOptions,
 } from './policy.ts'
 import { presenceFrame } from './presence.ts'
-import { defaultWebSocketFactory, frameText, type WebSocketFactory, type WebSocketLike } from './socket.ts'
+import { defaultWebSocketFactory, frameText, type WebSocketLike } from './socket.ts'
 
 export type { GatewayCloseInfo, GatewayEvents } from './events.ts'
-
-export interface GatewayOptions {
-  token: string
-  /** The sum of the intent bits, or a list of them. */
-  intents: number | readonly number[]
-  /** The gateway address, or a function that finds it (for example through GET /gateway). */
-  url: string | (() => Promise<string>)
-  /** The status to start with, sent in IDENTIFY. */
-  presence?: PresenceData
-  /** IDENTIFY's `properties`. */
-  properties?: Record<string, string>
-  logger?: Logger
-  /** Allow ws:// for a host that is not loopback (the token then travels in clear text). Default false. */
-  allowInsecure?: boolean
-  webSocketFactory?: WebSocketFactory
-  reconnect?: BackoffOptions
-  /** How long after a drop a RESUME is tried, 0 for never; the server keeps sessions 2 minutes. Default 110000 ms. */
-  resumeWindowMs?: number // NaN: the default
-  /** How long a connection may take to deliver HELLO after it was started (upgrade included). Default 30000 ms, as in the Go SDK. */
-  helloTimeoutMs?: number // 0, NaN or out of range: the default
-  /** Randomness of jitter and backoff (tests make it fixed). */
-  random?: () => number
-}
+export type { GatewayOptions } from './options.ts'
 
 export class Gateway extends Emitter<GatewayEvents> {
   readonly #o: GatewayOptions
@@ -62,6 +41,8 @@ export class Gateway extends Emitter<GatewayEvents> {
   /** Counts connect() and close() calls, so a stale open() does nothing. */
   private generation = 0
   private identified = false
+  /** Whether the current connection has delivered HELLO. */
+  private greeted = false
   private stopped = true
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined
   private readonly helloDeadline = new Deadline()
@@ -182,6 +163,7 @@ export class Gateway extends Emitter<GatewayEvents> {
       return
     }
     this.ws = ws
+    this.greeted = false
     // The heartbeat that detects dead connections starts only at HELLO.
     this.helloDeadline.start(timerMs(this.#o.helloTimeoutMs, 30_000), () => {
       if (this.ws === ws && !this.stopped) this.dropConnection(ZOMBIE_CLOSE_CODE, 'no HELLO from the gateway')
@@ -255,6 +237,7 @@ export class Gateway extends Emitter<GatewayEvents> {
       this.dropConnection(ZOMBIE_CLOSE_CODE, 'HELLO without a heartbeat interval')
       return
     }
+    this.greeted = true
     const safeInterval = Math.min(300_000, Math.max(1_000, interval))
     this.outbox.attach((text) => ws.send(text))
     this.heartbeat.start(safeInterval)
@@ -349,6 +332,9 @@ export class Gateway extends Emitter<GatewayEvents> {
     this.heartbeat.stop()
     this.outbox.reset()
     if (this.stopped) return
+    // An address that gives no HELLO is not tried again: the next connection
+    // resumes at the gateway's normal address.
+    if (!this.greeted) this.resumeUrl = undefined
     const action = closeAction(code)
     const meaning = reason || closeMeaning(code)
     this.debug(`closed with ${code} (${meaning}): ${action}`)
