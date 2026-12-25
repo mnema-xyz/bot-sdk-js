@@ -15,7 +15,9 @@ import {
   validateCommand,
   validateCommands,
   validateMessageComponents,
+  validateModal,
   ValidationError,
+  type TextInputComponent,
 } from '../src/index.ts'
 
 const long = (n: number) => 'x'.repeat(n)
@@ -42,6 +44,8 @@ describe('buttons', () => {
     assert.throws(() => button({ customId: long(101), label: 'A' }), /custom_id must be 1 to 100/)
     assert.throws(() => button({ customId: 'a', label: long(81) }), /label must be 0 to 80/)
     assert.throws(() => button({ customId: 'a' }), /label or an emoji/)
+    assert.throws(() => button({ customId: 'a', label: '' }), /label or an emoji/)
+    assert.doesNotThrow(() => button({ customId: 'a', label: '', emoji: '👍' }))
     assert.throws(() => button({ customId: 'a', label: 'A', style: 5 as never }), /linkButton/)
     assert.throws(() => linkButton({ url: 'ftp://example.org', label: 'A' }), /http/)
   })
@@ -84,6 +88,18 @@ describe('selects', () => {
     assert.throws(() => stringSelect({ customId: 's', options: opts(2), placeholder: long(151) }), /placeholder/)
     assert.throws(() => userSelect({ customId: 'u', maxValues: 26 }), /max_values/)
     assert.throws(() => userSelect({ customId: 'u', minValues: 3, maxValues: 2 }), /min_values must not exceed/)
+  })
+})
+
+describe('string selects: how many can be picked', () => {
+  const select = (n: number, defaults: number, extra: { minValues?: number; maxValues?: number } = {}) => () =>
+    stringSelect({ customId: 's', ...extra, options: Array.from({ length: n }, (_, i) => ({ label: `L${i}`, value: `v${i}`, default: i < defaults })) })
+
+  test('max_values up to the number of options, defaults up to max_values', () => {
+    assert.throws(select(2, 0, { maxValues: 3 }), /max_values must not exceed the number of options \(2\), got 3/)
+    assert.throws(select(3, 2), /more default options than max_values/)
+    assert.throws(select(3, 3, { maxValues: 2 }), /more default options than max_values/)
+    for (const ok of [select(1, 1), select(3, 1), select(3, 3, { maxValues: 3 }), select(2, 0, { minValues: 0, maxValues: 2 })]) assert.doesNotThrow(ok)
   })
 })
 
@@ -138,6 +154,11 @@ describe('modals', () => {
     assert.throws(() => textInput({ customId: 'a', label: 'A', maxLength: 4001 }), /max_length/)
     assert.throws(() => textInput({ customId: 'a', label: 'A', minLength: 10, maxLength: 5 }), /min_length must not exceed/)
     assert.throws(() => textInput({ customId: 'a', label: 'A', value: long(4001) }), /value/)
+    assert.throws(() => textInput({ customId: 'a', label: 'A', maxLength: 2, value: 'abc' }), /value must be 0 to 2/)
+    const plain = { type: 4 as const, custom_id: 'a', label: 'A' }
+    const row = (input: object) => ({ custom_id: 'm', title: 'T', components: [{ type: 1 as const, components: [input as TextInputComponent] }] })
+    assert.throws(() => validateModal(row(plain)), /style must be 1 \(short\) or 2/)
+    assert.doesNotThrow(() => validateModal(row({ ...plain, style: 2, max_length: 3, value: '👍👍👍' })))
     const looseRow = actionRow as (...c: unknown[]) => unknown
     assert.throws(() => looseRow(input('a'), input('b')), /exactly one text input/)
   })

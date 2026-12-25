@@ -46,7 +46,7 @@ function checkUrl(url: unknown): void {
 
 export function validateButton(b: ButtonComponent): void {
   checkInt('button style', b.style, 1, 5)
-  if (b.label === undefined && b.emoji === undefined) fail('a button needs a label or an emoji')
+  if ((b.label === undefined || b.label === '') && b.emoji === undefined) fail('a button needs a label or an emoji')
   checkOptionalLength('button label', b.label, 80)
   if (b.emoji !== undefined && (typeof b.emoji.name !== 'string' || b.emoji.name === '')) {
     fail('button emoji needs a name (a Unicode emoji)')
@@ -82,18 +82,21 @@ export function validateSelect(s: SelectComponent): void {
     if (values.has(o.value)) fail(`select option values must be unique: "${o.value}" repeats`)
     values.add(o.value)
   }
+  const max = s.max_values ?? 1
+  if (max > s.options.length) fail(`select max_values must not exceed the number of options (${s.options.length}), got ${max}`)
+  if (s.options.filter((o) => o.default === true).length > max) fail('a select must not have more default options than max_values')
 }
 
 export function validateTextInput(t: TextInputComponent): void {
   checkCustomId('text input', t.custom_id)
   checkLength('text input label', t.label, 1, 45)
-  checkInt('text input style', t.style, 1, 2)
+  if (t.style !== 1 && t.style !== 2) fail(`text input style must be 1 (short) or 2 (paragraph), got ${String(t.style)}`)
   checkInt('text input min_length', t.min_length, 0, 4000)
   checkInt('text input max_length', t.max_length, 1, 4000)
   if (t.min_length !== undefined && t.max_length !== undefined && t.min_length > t.max_length) {
     fail('text input min_length must not exceed max_length')
   }
-  checkOptionalLength('text input value', t.value, 4000)
+  checkOptionalLength('text input value', t.value, t.max_length ?? 4000)
   checkOptionalLength('text input placeholder', t.placeholder, 100)
 }
 
