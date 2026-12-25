@@ -117,7 +117,8 @@ export class RestClient {
   /**
    * Streams a message attachment by its media id without following redirects.
    * Throws NotFoundError if missing or not accessible to the bot.
-   * Throws MaxBytesExceededError if maxBytes is exceeded.
+   * Throws MaxBytesExceededError if maxBytes is exceeded, and a TypeError
+   * before any request if maxBytes is not a number of at least 0.
    */
   downloadAttachment(id: string, options?: DownloadAttachmentOptions): Promise<DownloadedAttachment> {
     return this.core.download(`/media/${seg(id)}`, options)

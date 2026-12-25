@@ -199,3 +199,30 @@ describe('downloadAttachment in a short outage', () => {
     assert.equal(server!.requests.length, 1)
   })
 })
+
+describe('maxBytes', () => {
+  const file: Handler = (_req, res) => void res.writeHead(200).end('12345')
+
+  for (const value of [Number.NaN, -1, -Infinity, '10', 'ten', null, 10n]) {
+    test(`${String(value)} (${typeof value}) is refused before any request`, async () => {
+      const rest = await client(file)
+      const download = rest.downloadAttachment('m1', { maxBytes: value as number })
+      await assert.rejects(download, { name: 'TypeError', message: /^maxBytes must be a number of at least 0/ })
+      assert.equal(server!.requests.length, 0)
+    })
+  }
+
+  for (const value of [undefined, Infinity, 5]) {
+    test(`${value} takes a file of 5 bytes`, async () => {
+      const rest = await client(file)
+      assert.equal((await readAll((await rest.downloadAttachment('m1', { maxBytes: value })).stream)).toString(), '12345')
+    })
+  }
+
+  test('0 takes an empty file and refuses any other', async () => {
+    const rest = await client((req, res) => void res.writeHead(200).end(req.url.endsWith('empty') ? '' : '12345'))
+    assert.equal((await readAll((await rest.downloadAttachment('empty', { maxBytes: 0 })).stream)).length, 0)
+    const refused = async () => readAll((await rest.downloadAttachment('full', { maxBytes: 0 })).stream)
+    await assert.rejects(refused, MaxBytesExceededError)
+  })
+})

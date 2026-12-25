@@ -67,6 +67,7 @@ export interface RequestOptions {
 export type UploadFileOptions = Pick<RequestOptions, 'signal' | 'timeoutMs'>
 
 export interface DownloadOptions {
+  /** The largest file taken, 0 or more. Left out or Infinity: no limit. */
   maxBytes?: number
   signal?: AbortSignal
   /** The wait for the headers, then the longest silence of the body. 0, NaN or out of range: the default, the client's timeoutMs. */
@@ -144,6 +145,11 @@ export class RestCore {
 
   /** Streams a GET request, returning the raw response body as a ReadableStream without following redirects. */
   async download(path: string, opts: DownloadOptions = {}): Promise<DownloadedAttachment> {
+    // NaN (Number() of an unset variable, for example) compares as "not larger": no limit at all.
+    const { maxBytes } = opts
+    if (maxBytes !== undefined && !(typeof maxBytes === 'number' && maxBytes >= 0)) {
+      throw new TypeError(`maxBytes must be a number of at least 0 (leave it out for no limit), got ${String(maxBytes)} (${typeof maxBytes})`)
+    }
     const method = 'GET'
     const key = bucketKey(method, path)
     const bucket = this.bucket(key)
@@ -181,7 +187,7 @@ export class RestCore {
       }
       // The body may take as long as it needs while data keeps arriving; the
       // same limit now runs between chunks (it is armed only while a read waits).
-      return processAttachmentStream(res, opts.maxBytes, { ms: limitMs, abort: (r) => timeout.abort(r) })
+      return processAttachmentStream(res, maxBytes, { ms: limitMs, abort: (r) => timeout.abort(r) })
     }
   }
 

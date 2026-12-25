@@ -24,6 +24,7 @@ REST:
 
 - Added `lifetime_seconds` to `uploadFile`, as `createMessage` has it.
 - `downloadAttachment` tries a `502`, `503` or `504` again like every other `GET`, so such an error now arrives after the retries (3.5 s with the defaults).
+- Behaviour change: `downloadAttachment` throws a `TypeError` before any request when `maxBytes` is not a number of at least 0. Before, `NaN` (for example `Number()` of an unset variable) meant no limit at all.
 - An abort throws the reason given to `abort(reason)` also while the request is under way; before, a reason of your own came back inside a `RequestFailedError`.
 - An answer that breaks off throws a `RequestFailedError` instead of Node's `TypeError: terminated`.
 - A `Retry-After` header with a date is understood, and the header counts when the body says `retry_after: 0`.
